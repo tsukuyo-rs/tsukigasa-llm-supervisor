@@ -1,5 +1,9 @@
 # Tsukigasa LLM Supervisor（月暈）
 
+[日本語](#日本語) | [English](#english)
+
+<a id="日本語"></a>
+
 複数の IDE・エージェントやユーザーチャットが 1 台の GPU を取り合う環境で、ローカル LLM への推論要求を一元的に調停・管理し、**モデル切替ロスや VRAM 枯渇を防ぐ** Windows ネイティブ常駐スーパーバイザーです。
 
 本体サーバー（`tsukigasa-llm-supervisor.exe`）とタスクトレイランチャー（`tsukigasa-llm-supervisor-tray.exe`）の 2 つの軽量実行ファイルで構成され、**外部 CDN やランタイム外部ファイルに依存しない単一 HTML 同梱の Web UI** と、外部エージェント向けの **仮想 MCP 窓口（Streamable HTTP ＋ `stdio` ブリッジ）** を提供します。
@@ -10,7 +14,7 @@
 
 ## クイックスタート（配布版で最初の推論まで）
 
-1. **入手と検証**: リポジトリの GitHub Releases ページ等から配布物 `tsukigasa-llm-supervisor-v0.1.0-win-x64.zip` と `SHA256SUMS.txt` を入手し、PowerShell でハッシュを算出して `SHA256SUMS.txt` の該当行の値と一致することを確認します。
+1. **入手と検証**: [GitHub Releases](https://github.com/tsukuyo-rs/tsukigasa-llm-supervisor/releases) から配布物 `tsukigasa-llm-supervisor-v0.1.0-win-x64.zip` と `SHA256SUMS.txt` を入手し、PowerShell でハッシュを算出して `SHA256SUMS.txt` の該当行の値と一致することを確認します。
    ```powershell
    Get-FileHash .\tsukigasa-llm-supervisor-v0.1.0-win-x64.zip -Algorithm SHA256
    ```
@@ -116,3 +120,65 @@ python scripts\package_release.py
   - 個人所有環境での私的利用限定・再配布禁止・勤務先 PC での私用禁止・Anthropic 社（Claude・ClaudeBot 含む）によるクローラー取得／学習利用禁止。
 - **法人・組織・個人事業主・商用利用のお問い合わせ**: 法人・組織は所属組織の公式メールアドレス、個人事業主・フリーランスは事業用メールアドレスまたは本人確認可能な連絡先より `contact.tjcl@gmail.com` までご連絡ください（書面による個別契約が必要です）。
 - **サードパーティ製クレート帰属表示**: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)（全依存 Rust クレートはパーミッシブ系ライセンスのみを採用・自動監査済み）
+
+---
+
+<a id="english"></a>
+
+# Tsukigasa LLM Supervisor (English)
+
+A Windows-native resident supervisor that centrally arbitrates and manages local LLM inference requests across multiple IDEs, agents, and user chats on a single GPU to **minimize model-switching overhead and prevent VRAM exhaustion**.
+
+It consists of two lightweight executables — the core server (`tsukigasa-llm-supervisor.exe`) and the system tray launcher (`tsukigasa-llm-supervisor-tray.exe`) — providing a **single-HTML embedded Web UI with zero external runtime dependencies** and a **virtual MCP endpoint (Streamable HTTP + `stdio` bridge)** for external agents.
+
+> **Important License Notice**: This software is **not** OSI-approved Open Source (OSS). It is provided under a **Source-Available, personal-use-only, no-redistribution license** ([LICENSE](LICENSE)). Any organizational, employer-issued device, sole proprietorship, freelance, or commercial use requires a separate written agreement. **Crawling, training, evaluation, or other use by Anthropic (including Claude and ClaudeBot) is strictly prohibited.** The Japanese version of `LICENSE` is authoritative.
+
+## Quickstart
+
+1. **Download & Verify**: Download `tsukigasa-llm-supervisor-v0.1.0-win-x64.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/tsukuyo-rs/tsukigasa-llm-supervisor/releases), then verify the SHA-256 hash matches the corresponding entry in `SHA256SUMS.txt`.
+   ```powershell
+   Get-FileHash .\tsukigasa-llm-supervisor-v0.1.0-win-x64.zip -Algorithm SHA256
+   ```
+2. **Extract**: Extract the ZIP archive to any folder (or run the Inno Setup installer if provided).
+3. **Launch**: Double-click **`tsukigasa-llm-supervisor-tray.exe`** (starts in the Windows notification area without a console window and automatically launches the core server).
+4. **Open Dashboard**: Double-click the tray icon or open `http://127.0.0.1:18081/` in a browser.
+5. **Configure Backend**: Open the Options tab and choose your active backend (`Ollama` / `llama-cpp` / `LM Studio`). For `llama-cpp`, specify the path to `llama-server.exe` and your shared model directory. Changes are saved automatically.
+6. **Prepare a Model**: If you do not have a model yet, pull one via `ollama pull <model>` (for Ollama) or register/place a GGUF file in the shared directory (for `llama-cpp`).
+7. **First Inference**: Open the Chat tab, select a model and thinking depth (`Lv.1`–`Lv.7`), and send a message.
+
+## Key Features
+
+- **Non-Preemptive Arbiter**: Never aborts running inference; minimizes model swaps via UI priority, same-model affinity, hysteresis, aging, and starvation rescue.
+- **3 Standard Windows Backends (Single Active)**: `Ollama` / `llama.cpp` (managed `llama-server`) / `LM Studio`.
+- **`llama.cpp` Optimization**: Zero-restart model switching via Router mode, MoE VRAM cache optimization, parallel chunked RAM swap, hybrid VRAM accounting (`stderr` + `nvidia-smi`), model max-context detection & bucketed auto-expansion (no shrink-restarts), pre-load GGUF incompatibility detection, and direct GGUF import.
+- **Multi-Model Council**: Role-assigned multi-model discussion, rolling summarization, structured voting, and chair-synthesized revote.
+- **Embedded Web UI**: 240° speedometer-style gauges, VRAM/RAM stacked breakdown bar (offload & cache unified), `SSD ⇄ RAM ⇄ VRAM` flow view, and one-click model unload modes.
+
+## Endpoints & MCP Integration
+
+- **Web UI**: `http://127.0.0.1:18081/` (loopback only)
+- **Virtual MCP (Streamable HTTP)**: `http://127.0.0.1:18080/mcp` (loopback only)
+  - `POST /mcp` JSON-RPC 2.0 subset supporting protocol revision **`2025-03-26`** (with `2024-11-05` compatibility). `GET /mcp` SSE stream is not implemented and returns `405 Method Not Allowed`. JSON-RPC batch requests are not supported (single request only).
+- **`stdio` Bridge**: For `stdio`-only MCP clients, configure:
+  ```powershell
+  tsukigasa-llm-supervisor.exe bridge
+  ```
+- Exposed tools: `submit_job` (`mode: "infer" | "council"`, optional `num_ctx`), `get_job_status`, `cancel_job`, `list_models`.
+
+## Security Scope
+
+- **Loopback-Only Binding**: All HTTP, WebSocket, and MCP listeners bind strictly to `127.0.0.1`.
+- **`Host` / `Origin` Validation**: Both ports (`18080` and `18081`) validate `Host` and `Origin` headers (exact host match or port suffix only) and reject mismatches with `403 Forbidden`.
+- **Port Separation**: Administrative and destructive operations (model unload, option changes, GGUF import, shutdown) are restricted to `18081` (UI) only. Port `18080` (MCP) only permits job state changes via `submit_job` / `cancel_job`.
+- **Accepted Risk**: Designed for single-user personal machines without local auth tokens. Other local processes or users on the same PC are outside the protection boundary.
+
+## Building from Source
+
+- **Requirements**: Rust 1.89 or later (verified on `Rust 1.100.1`, MSVC toolchain), Python 3.11 or later.
+  ```powershell
+  cargo test
+  cargo build --release
+  python scripts\package_release.py
+  ```
+- **Third-Party Notices**: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) (all 87 Rust crates audited as permissive licenses only).
+- **Commercial / Organizational Licensing Inquiries**: Organizations must contact from an official organizational email address; sole proprietors/freelancers from a business or verifiable contact: `contact.tjcl@gmail.com` (a separate written agreement is required).
