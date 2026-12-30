@@ -33,7 +33,7 @@
 - **Windows 標準 3 バックエンド（単一選択）**: `Ollama` / `llama.cpp`（`llama-server` 自動管理） / `LM Studio` を登録・切替可能。
 - **`llama.cpp` 最適化管理**: Router 常駐による無再起動モデル切替、MoE VRAM キャッシュ最適化、ストレージ種別に応じた並列チャンク RAM スワップ、実測ログ＋`nvidia-smi` による VRAM 3 色分離、モデル最大コンテキスト長自動検出＆段階バケット自動拡張（縮小再起動なし）、GGUF 非互換モデルの事前検出、共有フォルダへの GGUF 直接登録。
 - **複数モデル「議会（Council）」**: 役割付きマルチモデル議論・ローリング自動要約・構造化投票・議長統合再投票。
-- **内蔵 Web UI**: 240° タコメーター風ゲージ、VRAM/RAM 分離バー（オフロード・キャッシュ統合表示）、`SSD ⇄ RAM ⇄ VRAM` フロー図、ワンクリックモデル解放モード。
+- **内蔵 Web UI**: 240° 円弧ゲージ、VRAM/RAM 分離バー（オフロード・キャッシュ統合表示）、`SSD ⇄ RAM ⇄ VRAM` フロー図、ワンクリックモデル解放モード。
 
 ---
 
@@ -152,7 +152,7 @@ It consists of two lightweight executables — the core server (`tsukigasa-llm-s
 - **3 Standard Windows Backends (Single Active)**: `Ollama` / `llama.cpp` (managed `llama-server`) / `LM Studio`.
 - **`llama.cpp` Optimization**: Zero-restart model switching via Router mode, MoE VRAM cache optimization, parallel chunked RAM swap, hybrid VRAM accounting (`stderr` + `nvidia-smi`), model max-context detection & bucketed auto-expansion (no shrink-restarts), pre-load GGUF incompatibility detection, and direct GGUF import.
 - **Multi-Model Council**: Role-assigned multi-model discussion, rolling summarization, structured voting, and chair-synthesized revote.
-- **Embedded Web UI**: 240° speedometer-style gauges, VRAM/RAM stacked breakdown bar (offload & cache unified), `SSD ⇄ RAM ⇄ VRAM` flow view, and one-click model unload modes.
+- **Embedded Web UI**: 240° arc gauges, VRAM/RAM stacked breakdown bar (offload & cache unified), `SSD ⇄ RAM ⇄ VRAM` flow view, and one-click model unload modes.
 
 ## Endpoints & MCP Integration
 

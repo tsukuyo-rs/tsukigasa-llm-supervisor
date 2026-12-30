@@ -171,7 +171,7 @@
         if ($("legend-ram-cache")) $("legend-ram-cache").textContent = `モデルRAM: ${fmtMiB(ramModelTotal)}`;
         if ($("legend-ram-os-cache")) $("legend-ram-os-cache").textContent = `OSキャッシュ済: ${(ramOsCacheOther / (1024 ** 3)).toFixed(1)} GiB`;
 
-        // HV エネルギーモニター風フロー図更新
+        // SSD ⇄ RAM ⇄ VRAM データフロー図更新
         const effectiveFlow = state.localDataFlow
           || ((r.data_flow && r.data_flow !== "idle") ? r.data_flow : (
             activity === "loading"

@@ -117,7 +117,7 @@
   - VRAM/RAM ロード戦略・RAM スワップ設定・`llama.cpp` 自動起動／オフロード／MoE キャッシュ／CPU スレッド数（`llama_threads`）
   - 既定コンテキスト長（`default_num_ctx`）・入力ベース自動拡張（`auto_ctx_expand`）
   - バックエンド別・項目別の KV キャッシュ量子化設定（`backend_quant_settings`）およびフォールバック実測上限（`model_quant_caps`）
-- 内蔵 Web UI において、240° タコメーター風ゲージ（速度・VRAM）、VRAM/RAM 分離バー（モデル別区切り・RAM オフロード統合表示・OS キャッシュ済表示）、HV エネルギーモニター風 `SSD ⇄ RAM ⇄ VRAM` フロー図、ワンクリック解放モード（完全解放 VRAM+RAM ／ VRAM のみ ／ RAM のみ）、選択時の対応外モデル警告、モデル一覧の「対応 KVQ」「最大コンテキスト長」表示を整備。
+- 内蔵 Web UI において、240° 円弧ゲージ（速度・VRAM）、VRAM/RAM 分離バー（モデル別区切り・RAM オフロード統合表示・OS キャッシュ済表示）、SSD ⇄ RAM ⇄ VRAM データフロー図、ワンクリック解放モード（完全解放 VRAM+RAM ／ VRAM のみ ／ RAM のみ）、選択時の対応外モデル警告、モデル一覧の「対応 KVQ」「最大コンテキスト長」表示を整備。
 
 ---
 

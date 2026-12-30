@@ -120,7 +120,7 @@ pub struct ResourceSnapshot {
     pub ram_cached_models: Vec<RamCachedModelInfo>,
     /// RAM キャッシュ操作状態（`"idle"` / `"warming"` / `"unloading"`）
     pub ram_activity: String,
-    /// HV エネルギーモニター風のリアルタイム・データフロー方向
+    /// リアルタイム・データフロー方向
     /// (`"idle"` / `"ssd_to_ram"` / `"ram_to_vram"` / `"ssd_to_vram"` / `"vram_to_ram"` / `"vram_release"`)
     pub data_flow: String,
 }
