@@ -1,0 +1,34 @@
+# エージェント設定（他で管理しているため除外）
+.agents/
+
+# Rust / Cargo ビルド成果物
+/target/
+**/*.rs.bk
+
+# 環境変数・ログ・一時ファイル
+.env
+.env.*
+*.log
+*.tmp
+
+# OS 生成ファイル（Windows / macOS）
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# エディタ設定・一時ファイル
+*.swp
+*.swo
+*~
+.vscode/
+
+# Python キャッシュ
+__pycache__/
+*.pyc
+
+# ランタイム生成データ（ジョブジャーナル等）
+data/
+
+# リリース配布パッケージ出力先
+dist/

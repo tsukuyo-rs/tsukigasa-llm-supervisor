@@ -1,0 +1,30 @@
+[package]
+name = "tsukigasa-llm-supervisor"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+license-file = "LICENSE"
+description = "ローカルLLMを統合管理・調停する Windows ネイティブ常駐スーパーバイザー"
+default-run = "tsukigasa-llm-supervisor"
+
+[[bin]]
+name = "tsukigasa-llm-supervisor"
+path = "src/main.rs"
+
+[[bin]]
+name = "tsukigasa-llm-supervisor-tray"
+path = "src/bin/supervisor_tray.rs"
+
+[dependencies]
+async-trait = "0.1"
+axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio", "ws", "matched-path"] }
+bytes = "1"
+futures-util = "0.3"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "sync", "time", "process", "signal", "fs"] }
+uuid = { version = "1", features = ["v4"] }

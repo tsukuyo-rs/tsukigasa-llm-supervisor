@@ -1,0 +1,105 @@
+# Tsukigasa LLM Supervisor（月暈）独自ライセンス（v1.0）
+# Tsukigasa LLM Supervisor Custom License (v1.0)
+
+Copyright (c) 2026 Tsukuyomi Japan Code Lab
+Contact: contact.tjcl@gmail.com
+
+> 本ライセンスは日本語版を正本とし、英語版は参考訳とします。両者の解釈に相違がある場合は日本語版が優先されます。
+> 本ソフトウェアは OSI 認定のオープンソースライセンス（OSS）ではなく、個人利用限定の Source-Available ライセンスの下で提供されます。
+>
+> The Japanese version of this license is the authoritative text; the English version is provided for reference only. In the event of any discrepancy, the Japanese version shall prevail.
+> This software is provided under a Source-Available, personal-use-only license and is not an OSI-approved Open Source license.
+
+================================================================================
+日本語版（正本）
+================================================================================
+
+本ライセンス（以下「本規約」）は、本リポジトリまたは配布物に含まれるソフトウェア本体、ソースコード、および付随ドキュメント（以下総称して「本ソフトウェア」）の利用条件を定めるものです。本ソフトウェアをダウンロード、閲覧、複製、改変、ビルド、または実行することにより、利用者は本規約に同意したものとみなされます。
+
+### 第 1 条（許可される利用：個人所有環境での私的利用限定・再配布禁止）
+1. 法人格を持たない自然人（以下「個人利用者」）が、**自ら所有し管理する端末および環境において**、純粋に私的かつ個人的な目的のために本ソフトウェアを閲覧、複製、ビルド、実行、および改変することを無償で許可します。
+2. 前項の許可には、本ソフトウェアまたはその改変物を第三者へ再配布・共有・公開する権利は含まれません（再配布禁止）。
+3. 第 1 項の「個人的な目的」には、個人事業主・フリーランスとしての事業利用、業務利用、受託開発、商用サービスの提供、および直接・間接を問わない収益化目的での利用は含まれません。
+4. 個人利用者であっても、**勤務先・法人・その他組織から支給または管理される端末（勤務先 PC 等）や組織ネットワーク上での私用利用は許可されません**。
+
+### 第 2 条（禁止事項 1：企業・法人・組織および商用利用の禁止）
+1. 営利・非営利を問わず、法人、企業、会社、団体、組合、研究機関、教育機関、行政機関その他の組織（以下総称して「組織」）による本ソフトウェアの利用、複製、改変、組み込み、社内導入、検証、および再配布を禁止します。
+2. 個人であっても、組織の業務の一環として、または組織の利益のために本ソフトウェアを利用すること、ならびに組織支給・組織管理の端末上へ本ソフトウェアを導入・実行することを禁止します。
+3. 本ソフトウェアまたはその派生物を有償・無償を問わず商用目的で第三者に提供すること（SaaS、ホスティング、製品への組み込み等を含む）を禁止します。
+
+### 第 3 条（禁止事項 2：Anthropic 社および Claude 関連のクローラー・学習利用の禁止）
+1. Anthropic, PBC、その親会社、子会社、関連会社、役員、従業員、代理人、請負業者、ならびに同社が運営するクローラー・ボット（ClaudeBot 等を含むがこれに限らない）による本ソフトウェアの取得、閲覧、複製、解析、学習、評価、および一切の利用を禁止します。
+2. 同社が提供・開発・運営する AI モデルおよび関連製品・サービス（Claude、Claude Code 等を含むがこれに限らない）の事前学習、事後学習、ファインチューニング、評価、検索拡張生成（RAG）、推論入力、およびコード生成への本ソフトウェアのソースコード・ドキュメント・成果物の入力・利用を禁止します。
+3. 個人利用者であっても、本ソフトウェアのソースコード、ドキュメント、または成果物の全部または一部を前項のサービス・モデルへ入力し、またはそれらを用いて本ソフトウェアを処理・学習させることを禁止します。ただし、個人利用者が本ソフトウェアのソースコード・成果物を入力することなく、ローカル環境で稼働する本ソフトウェアの MCP／HTTP インターフェース経由で推論ジョブを呼び出すだけの利用は、本項の禁止対象に含みません。本条において「成果物」とは、本ソフトウェアのビルドにより生成されるバイナリ・実行ファイル・パッケージ等を指し、ローカル LLM が実行時に生成した推論結果自体は含まないものとします。
+
+### 第 4 条（著作権表示および本規約の保持）
+第 1 条に定める個人利用の範囲内で本ソフトウェアを複製または改変する場合は、上記の著作権表示および本規約の全文をすべての複製物および改変物に保持するものとします。
+
+### 第 5 条（法人・組織・個人事業主および商用利用ライセンス）
+1. 第 1 条第 3 項または第 2 条に該当する法人・組織での利用、個人事業主・フリーランスとしての事業利用、または商用利用を希望する場合は、以下の連絡先へお問い合わせください。
+   - **法人・組織の場合**: 所属組織の公式メールアドレスから連絡すること。
+   - **個人事業主・フリーランスの場合**: 事業用メールアドレスまたは本人確認が可能な連絡先から連絡すること。
+2. お問い合わせ・利用依頼の送付のみではいかなる利用許諾も成立せず、**著作権者（権限者）との書面による個別ライセンス契約の締結が必須**となります。
+
+- 連絡先: contact.tjcl@gmail.com
+
+### 第 6 条（公開プラットフォーム規約との整合）
+本ソフトウェアが GitHub 等の公開コードホスティングプラットフォーム上で公開されている場合、当該プラットフォームの利用規約上必須となる最小限の範囲（リポジトリの閲覧表示・フォーク機能の提供等）に限り、プラットフォーム運営者による技術的取り扱いを許容します。ただし、本条は当該プラットフォーム運営者または第三者に対する再配布・組織利用・商用利用・AI 学習利用・第 3 条に定める禁止行為の許諾を意味するものではありません。
+
+### 第 7 条（サードパーティ製コンポーネントの扱い）
+1. 本ソフトウェアが依存するサードパーティ製のライブラリ・クレート・コンポーネントには、それぞれの元のライセンス（MIT、Apache-2.0、BSD、ISC、Zlib、Unlicense 等）が独立して適用されます。
+2. 本規約の制限は本ソフトウェアの本体コードおよび付随ドキュメントにのみ適用され、サードパーティ製コンポーネント自体の元のライセンス条件を変更または制限するものではありません。
+3. コンパイル済みバイナリ等を配布する場合は、依存コンポーネントの著作権表示およびライセンス本文をまとめた帰属表示ファイル（`THIRD_PARTY_NOTICES.txt` 等）を同梱するものとします。
+
+### 第 8 条（無保証および免責）
+本ソフトウェアは「現状有姿（AS IS）」で提供され、商品性、特定目的への適合性、権利非侵害性を含む明示的または黙示的ないかなる保証も行いません。著作権者は、本ソフトウェアの使用または使用不能から生じるいかなる直接的、間接的、偶発的、特別、懲罰的、または結果的損害についても、一切の責任を負いません。
+
+### 第 9 条（準拠法および管轄）
+本規約は日本法を準拠法とし、本規約に起因または関連する一切の紛争については、著作権者の所在地を管轄する日本の裁判所を第一審の専属的合意管轄裁判所とします。
+
+================================================================================
+English Version (For Reference Only)
+================================================================================
+
+This license ("License") governs the use of the software, source code, and accompanying documentation contained in this repository or distribution (collectively, the "Software"). By downloading, viewing, copying, modifying, building, or running the Software, you agree to be bound by this License.
+
+### Section 1 (Permitted Use: Personal Use on Personal Devices Only; No Redistribution)
+1. Natural persons acting solely as individuals ("Individual Users") are granted a free, non-exclusive license to view, copy, build, run, and modify the Software strictly for private, personal use **on devices and environments personally owned and controlled by such Individual Users**.
+2. The permission above does **not** include any right to redistribute, share, or publish the Software or any modified version thereof to third parties.
+3. "Personal use" expressly excludes any business, professional, freelance, sole proprietorship, contract development, or revenue-generating use, whether direct or indirect.
+4. Even for personal purposes, **use of the Software on devices provided or managed by an employer, company, or other Organization (such as work-issued PCs) or on organizational networks is strictly prohibited**.
+
+### Section 2 (Prohibition 1: Organizations and Commercial Use)
+1. Any company, corporation, business entity, organization, association, research institution, educational institution, government body, or other legal or non-profit entity ("Organizations") is strictly prohibited from using, copying, modifying, embedding, internally evaluating, or redistributing the Software, regardless of whether such use is commercial or non-commercial.
+2. Individuals may not use the Software on behalf of, or for the benefit of, any Organization, nor install or run the Software on Organization-owned or Organization-managed devices.
+3. Offering the Software or any derivative work as a commercial product or service (including SaaS, hosted services, or bundled products) is strictly prohibited.
+
+### Section 3 (Prohibition 2: Exclusion of Anthropic and Claude Crawlers and Training)
+1. Anthropic, PBC, its parent companies, subsidiaries, affiliates, officers, employees, agents, contractors, and any crawlers or bots operated by or on behalf of Anthropic (including, without limitation, ClaudeBot) are strictly prohibited from accessing, fetching, copying, analyzing, training on, evaluating, or otherwise using the Software in any manner.
+2. Any use of the Software's source code, documentation, or artifacts for pre-training, post-training, fine-tuning, evaluation, retrieval-augmented generation (RAG), inference input, or code generation with any AI models, products, or services developed, operated, or provided by Anthropic (including, without limitation, Claude and Claude Code) is strictly prohibited.
+3. Individual Users are also prohibited from submitting all or any part of the Software's source code, documentation, or artifacts to, or processing them through, the models, products, or services described in the preceding paragraph. However, merely invoking inference jobs through the local MCP/HTTP interface of a running instance of the Software without submitting the Software's source code or artifacts is not prohibited under this paragraph. For the purposes of this Section, "artifacts" means compiled binaries, executables, packaged files, or other build outputs of the Software itself, and does not include inference outputs generated at runtime by local LLMs.
+
+### Section 4 (Attribution and Preservation of Terms)
+Any personal copy or modification of the Software permitted within the scope of Section 1 must retain the above copyright notice and the full text of this License.
+
+### Section 5 (Commercial, Organizational, and Sole Proprietorship Licensing)
+1. Any Organization, sole proprietor, freelancer, or commercial use covered by Section 1(3) or Section 2 must contact the copyright holder as follows:
+   - **Organizations**: submit an inquiry from an official organizational email address.
+   - **Sole proprietors / Freelancers**: submit an inquiry from a business email address or a verifiable personal contact.
+2. Submitting an inquiry or request does **not** grant any license or permission; a **separate written license agreement executed with the copyright holder** is strictly required.
+
+- Contact: contact.tjcl@gmail.com
+
+### Section 6 (Compatibility with Public Hosting Platform Terms)
+Where the Software is hosted on a public code hosting platform such as GitHub, the platform operator is permitted only the minimal technical handling strictly required by the platform's Terms of Service (such as rendering repository pages and providing fork functionality). Nothing in this section grants any right to redistribution, organizational use, commercial use, AI training, or any activity prohibited under Section 3.
+
+### Section 7 (Third-Party Components)
+1. Third-party libraries, crates, and components upon which the Software depends are governed independently by their respective original licenses (such as MIT, Apache-2.0, BSD, ISC, Zlib, and Unlicense).
+2. The restrictions in this License apply solely to the original code and documentation of the Software and do not alter or restrict the rights granted under the respective licenses of third-party components.
+3. Distributions of compiled binaries shall include a third-party attribution notice (such as `THIRD_PARTY_NOTICES.txt`) containing the copyright notices and license texts of all included third-party components.
+
+### Section 8 (Disclaimer of Warranty and Limitation of Liability)
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES ARISING IN ANY WAY OUT OF THE USE OF OR INABILITY TO USE THE SOFTWARE.
+
+### Section 9 (Governing Law and Jurisdiction)
+This License shall be governed by and construed in accordance with the laws of Japan. Any disputes arising out of or relating to this License shall be subject to the exclusive jurisdiction of the courts of Japan having jurisdiction over the copyright holder's location as the court of first instance.

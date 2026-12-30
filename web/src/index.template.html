@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tsukigasa LLM Supervisor（月暈） 監視ダッシュボード</title>
+  <style>
+/* __INLINE_CSS__ */
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Tsukigasa LLM Supervisor（月暈） 監視ダッシュボード</h1>
+    <div class="header-actions">
+      <span class="pill">
+        <span id="ws-dot" class="dot warn"></span>
+        <span id="ws-status">WebSocket 接続中...</span>
+      </span>
+      <button id="btn-refresh" class="secondary">今すぐ更新</button>
+      <button id="btn-shutdown" class="danger">安全終了</button>
+    </div>
+  </header>
+
+  <nav class="tab-bar">
+    <button id="tab-monitor" class="tab-btn active" type="button">監視ダッシュボード</button>
+    <button id="tab-chat" class="tab-btn" type="button">深度付きチャット</button>
+    <button id="tab-council" class="tab-btn" type="button">議会（Council）</button>
+    <button id="tab-options" class="tab-btn" type="button">オプション</button>
+  </nav>
+
+  <main id="view-monitor" class="tab-view">
+    <!-- リアルタイム・テレメトリモニタパネル -->
+    <section class="card col-12" id="panel-telemetry">
+      <h2>
+        <span>リアルタイム・テレメトリモニタ</span>
+        <span id="telemetry-job-badge" class="pill mono">対象ジョブ: 待機中</span>
+      </h2>
+      <div class="kv-grid">
+        <div class="kv">
+          <div class="label">現在生成速度 (tokens/s)</div>
+          <div class="val" id="kpi-tps">-</div>
+        </div>
+        <div class="kv">
+          <div class="label">最新 TTFT (ms)</div>
+          <div class="val" id="kpi-ttft">-</div>
+        </div>
+        <div class="kv">
+          <div class="label">出力トークン数</div>
+          <div class="val" id="kpi-out-tokens">-</div>
+        </div>
+        <div class="kv">
+          <div class="label">経過時間 (s)</div>
+          <div class="val" id="kpi-elapsed">-</div>
+        </div>
+        <div class="kv">
+          <div class="label">Tool Calling / 警告数</div>
+          <div class="val" id="kpi-tool-warn">- / 0</div>
+        </div>
+      </div>
+      <div class="chart-grid" id="telemetry-chart-grid">
+        <div class="chart-box" data-chart-id="tps" draggable="true">
+          <div class="chart-title" title="ドラッグで上下左右に配置変更">
+            <span><span class="drag-grip">⋮⋮</span>生成速度 (t/s) — 紫:思考 / 青:本文 / 橙:ツール / 赤破線:2.0</span>
+            <span id="tps-peak" class="mono">peak: -</span>
+          </div>
+          <div class="chart-body">
+            <div class="meter-inline hidden" id="tps-meter-card">
+              <div class="meter-title">
+                <span>速度</span>
+                <span id="tps-meter-scale" class="mono">0-20</span>
+              </div>
+              <svg class="meter-svg" viewBox="0 0 220 156">
+                <path d="M 37.3 144 A 84 84 0 1 1 182.7 144" fill="none" stroke="#1e293b" stroke-width="14" stroke-linecap="round" />
+                <path id="tps-meter-arc" d="M 37.3 144 A 84 84 0 1 1 182.7 144" fill="none" stroke="#38bdf8" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" />
+                <line id="tps-meter-warn-tick" x1="37.3" y1="144" x2="37.3" y2="144" stroke="#ef4444" stroke-width="2.5" />
+                <text id="tps-meter-value" x="110" y="104" text-anchor="middle" fill="#e5e7eb" font-size="26" font-weight="700" font-family="ui-monospace, Consolas, monospace">0.0</text>
+                <text id="tps-meter-phase" x="110" y="126" text-anchor="middle" fill="#94a3b8" font-size="12">idle</text>
+              </svg>
+              <div class="meter-sub mono" id="tps-meter-sub">peak: -</div>
+            </div>
+            <canvas id="tps-chart" width="600" height="110"></canvas>
+          </div>
+          <div class="chart-resizer" data-resize-chart="tps" title="ドラッグして高さを変更"></div>
+        </div>
+        <div class="chart-box" data-chart-id="vram" id="vram-chart-box" draggable="true">
+          <div class="chart-title" title="ドラッグで上下左右に配置変更">
+            <span><span class="drag-grip">⋮⋮</span>VRAM 使用率 (%) — 灰:他(底) / 青:モデル / 紫:KV / 黄:ロード / 赤:解放</span>
+            <span id="vram-pct-now" class="mono">now: -</span>
+          </div>
+          <div class="chart-body">
+            <div class="meter-inline hidden" id="vram-meter-card">
+              <div class="meter-title">
+                <span>VRAM</span>
+                <span id="vram-meter-act" class="mono">未ロード</span>
+              </div>
+              <svg class="meter-svg" viewBox="0 0 220 156">
+                <path d="M 37.3 144 A 84 84 0 1 1 182.7 144" fill="none" stroke="#1e293b" stroke-width="14" stroke-linecap="butt" />
+                <path id="vram-meter-other" d="M 37.3 144 A 84 84 0 1 1 182.7 144" fill="none" stroke="#64748b" stroke-width="14" pathLength="100" stroke-dasharray="0 100" stroke-dashoffset="0" />
+                <path id="vram-meter-model" d="M 37.3 144 A 84 84 0 1 1 182.7 144" fill="none" stroke="#38bdf8" stroke-width="14" pathLength="100" stroke-dasharray="0 100" stroke-dashoffset="0" />
+                <path id="vram-meter-kv" d="M 37.3 144 A 84 84 0 1 1 182.7 144" fill="none" stroke="#a855f7" stroke-width="14" pathLength="100" stroke-dasharray="0 100" stroke-dashoffset="0" />
+                <text id="vram-meter-value" x="110" y="104" text-anchor="middle" fill="#e5e7eb" font-size="26" font-weight="700" font-family="ui-monospace, Consolas, monospace">0%</text>
+                <text id="vram-meter-detail" x="110" y="126" text-anchor="middle" fill="#94a3b8" font-size="11">-</text>
+              </svg>
+              <div class="meter-sub mono" id="vram-meter-sub">灰:他 青:重み 紫:KV</div>
+            </div>
+            <canvas id="vram-chart" width="600" height="110"></canvas>
+          </div>
+          <div class="chart-resizer" data-resize-chart="vram" title="ドラッグして高さを変更"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VRAM / RAM・モデル管理パネル -->
+    <section class="card col-6" id="panel-resources">
+      <h2>
+        <span>VRAM / RAM・モデル管理</span>
+        <span style="display:flex;gap:6px;align-items:center;">
+          <span id="vram-activity-badge" class="status-badge vram-state-idle">未ロード</span>
+          <span id="vram-source-badge" class="pill mono">source: -</span>
+        </span>
+      </h2>
+      <div class="kv-grid">
+        <div class="kv">
+          <div class="label">VRAM 使用 / 総量</div>
+          <div class="val" id="vram-text">-</div>
+        </div>
+        <div class="kv">
+          <div class="label">RAM 使用 / 総量</div>
+          <div class="val" id="ram-usage-text">-</div>
+        </div>
+        <div class="kv">
+          <div class="label">同時ロード / 同時推論</div>
+          <div class="val" id="concurrency-text">-</div>
+        </div>
+      </div>
+      <div class="muted" style="font-size:0.72rem;margin-bottom:-6px;">VRAM</div>
+      <div class="bar-wrap" id="vram-bar-wrap">
+        <div id="vram-seg-other" class="bar-seg bar-seg-other" title="その他 (OS / 他アプリ)"></div>
+        <div id="vram-seg-model" class="bar-seg bar-seg-group" title="モデル重み"></div>
+        <div id="vram-seg-kv" class="bar-seg bar-seg-kv" title="KV キャッシュ (推計)"></div>
+      </div>
+      <div class="vram-legend" id="vram-legend">
+        <span class="legend-item"><span class="legend-swatch" style="background:#64748b;"></span><span id="legend-other">その他: -</span></span>
+        <span class="legend-item"><span class="legend-swatch" style="background:#38bdf8;"></span><span id="legend-model">モデル: -</span></span>
+        <span class="legend-item"><span class="legend-swatch" style="background:#a855f7;"></span><span id="legend-kv">KV(推計): -</span></span>
+      </div>
+      <div class="muted" style="font-size:0.72rem;margin-bottom:-6px;">RAM</div>
+      <div class="bar-wrap" id="ram-bar-wrap">
+        <div id="ram-seg-other" class="bar-seg bar-seg-other" title="OS / 他アプリ実使用"></div>
+        <div id="ram-seg-cache" class="bar-seg bar-seg-group" title="モデル RAM キャッシュ"></div>
+        <div id="ram-seg-os-cache" class="bar-seg bar-seg-ram-os-cache" title="OS キャッシュ済み（スタンバイ）"></div>
+      </div>
+      <div class="vram-legend" id="ram-legend">
+        <span class="legend-item"><span class="legend-swatch" style="background:#64748b;"></span><span id="legend-ram-other">OS・他アプリ: -</span></span>
+        <span class="legend-item"><span class="legend-swatch" style="background:#10b981;"></span><span id="legend-ram-cache">モデルRAM: -</span></span>
+        <span class="legend-item"><span class="legend-swatch" style="background:#06b6d4;"></span><span id="legend-ram-os-cache">OSキャッシュ済: -</span></span>
+        <span class="legend-item"><span id="ram-offload-text" class="muted">-</span></span>
+      </div>
+
+      <!-- HV エネルギーモニター風 SSD ⇄ RAM ⇄ VRAM フロー図 -->
+      <div class="hv-flow-box">
+        <div class="hv-flow-head">
+          <span>モデルデータフロー（SSD ⇄ RAM ⇄ VRAM）</span>
+          <span id="hv-flow-status" class="mono">待機中 (idle)</span>
+        </div>
+        <svg class="hv-flow-svg" id="hv-flow-svg" viewBox="0 0 540 76" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <marker id="hv-arr-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee" />
+            </marker>
+            <marker id="hv-arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b" />
+            </marker>
+            <marker id="hv-arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#ef4444" />
+            </marker>
+          </defs>
+          <!-- ベース接続線 -->
+          <line class="hv-track" x1="124" y1="38" x2="206" y2="38" />
+          <line class="hv-track" x1="334" y1="38" x2="416" y2="38" />
+          <path class="hv-track" d="M 100 18 Q 270 -2 440 18" stroke-width="2.5" />
+          <!-- 発光フロー矢印 -->
+          <line id="hv-line-ssd-ram" class="hv-flow-line" x1="124" y1="38" x2="204" y2="38" stroke="#22d3ee" marker-end="url(#hv-arr-cyan)" />
+          <line id="hv-line-ram-vram" class="hv-flow-line" x1="334" y1="38" x2="414" y2="38" stroke="#f59e0b" marker-end="url(#hv-arr-amber)" />
+          <line id="hv-line-vram-ram" class="hv-flow-line" x1="414" y1="48" x2="336" y2="48" stroke="#ef4444" marker-end="url(#hv-arr-red)" />
+          <path id="hv-line-ssd-vram" class="hv-flow-line" d="M 100 18 Q 270 -2 438 18" stroke="#f59e0b" marker-end="url(#hv-arr-amber)" />
+          <!-- ノード 1: SSD -->
+          <rect id="hv-node-ssd" class="hv-node-rect" x="8" y="16" width="114" height="44" rx="8" />
+          <text x="65" y="35" text-anchor="middle" fill="#e5e7eb" font-size="12" font-weight="700">SSD / 共有</text>
+          <text id="hv-ssd-sub" x="65" y="51" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="ui-monospace, Consolas, monospace">GGUF</text>
+          <!-- ノード 2: RAM -->
+          <rect id="hv-node-ram" class="hv-node-rect" x="208" y="16" width="124" height="44" rx="8" />
+          <text x="270" y="35" text-anchor="middle" fill="#6ee7b7" font-size="12" font-weight="700">RAM キャッシュ</text>
+          <text id="hv-ram-sub" x="270" y="51" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="ui-monospace, Consolas, monospace">0 MiB (0件)</text>
+          <!-- ノード 3: GPU / VRAM -->
+          <rect id="hv-node-vram" class="hv-node-rect" x="418" y="16" width="114" height="44" rx="8" />
+          <text x="475" y="35" text-anchor="middle" fill="#7dd3fc" font-size="12" font-weight="700">GPU / VRAM</text>
+          <text id="hv-vram-sub" x="475" y="51" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="ui-monospace, Consolas, monospace">0% (0件)</text>
+        </svg>
+      </div>
+
+      <div class="form-row">
+        <label class="muted">バックエンド:
+          <select id="preload-backend"></select>
+        </label>
+        <label class="muted">モデル:
+          <select id="preload-model"></select>
+        </label>
+        <span id="preload-compat-warn" class="status-badge st-failed" style="display:none;"></span>
+        <button id="btn-preload" type="button">VRAM ロード</button>
+        <button id="btn-ram-preload" type="button" class="secondary">RAM プリロード</button>
+        <label class="muted">解放モード:
+          <select id="unload-mode-select">
+            <option value="all">完全解放 (VRAM+RAM)</option>
+            <option value="vram_only">VRAMのみ解放 (RAM退避)</option>
+            <option value="ram_only">RAMキャッシュのみ解放</option>
+          </select>
+        </label>
+        <button id="btn-unload-all" type="button" class="danger">モデル全解放</button>
+      </div>
+      <div>
+        <div class="muted" style="margin-bottom:4px;">ロード済みモデル（VRAM / RAM キャッシュ統合）</div>
+        <table>
+          <thead>
+            <tr><th>モデル</th><th>配置</th><th>サイズ</th><th>num_ctx</th><th>思考対応</th><th>操作</th></tr>
+          </thead>
+          <tbody id="loaded-models-body">
+            <tr><td colspan="6" class="muted">ロード済みモデルなし</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 調停キュー（Arbiter）パネル -->
+    <section class="card col-6" id="panel-queue">
+      <h2>
+        <span>調停キュー（Arbiter）</span>
+        <span id="slots-badge" class="pill mono">slots: -</span>
+      </h2>
+      <div class="muted" id="active-jobs-text">実行中ジョブ: なし</div>
+      <div class="table-wrap">
+        <table class="resizable" id="queue-table">
+          <thead>
+            <tr>
+              <th style="width:76px;">状態</th>
+              <th style="width:120px;">working_id</th>
+              <th style="width:56px;">経路</th>
+              <th style="width:150px;">モデル</th>
+              <th style="width:76px;">経過/待機(秒)</th>
+              <th style="width:92px;">スコア</th>
+              <th style="width:102px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="queue-body">
+            <tr><td colspan="7" class="muted">実行中・待機中ジョブなし</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ジョブ監視パネル -->
+    <section class="card col-12" id="panel-jobs">
+      <h2>
+        <span>ジョブ監視</span>
+        <span id="jobs-count-badge" class="pill mono">0 件</span>
+      </h2>
+      <div class="table-wrap" id="jobs-table-wrap">
+        <table class="resizable" id="jobs-table">
+          <thead>
+            <tr>
+              <th style="width:130px;">working_id</th>
+              <th style="width:96px;">状態</th>
+              <th style="width:180px;">モデル / 深度</th>
+              <th style="width:170px;">TTFT / tps / 出力</th>
+              <th>結果・エラー</th>
+              <th style="width:102px;">操作</th>
+            </tr>
+          </thead>
+          <tbody id="jobs-body">
+            <tr><td colspan="6" class="muted">ジョブはまだありません</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel-resizer" id="jobs-height-resizer" title="ドラッグしてジョブ監視の高さを変更"></div>
+    </section>
+
+    <!-- リアルタイムイベントログ -->
+    <section class="card col-12" id="panel-logs">
+      <h2>
+        <span>ライブイベントログ（/ws）</span>
+        <button id="btn-clear-log" class="secondary small">クリア</button>
+      </h2>
+      <div id="event-log" class="log-box"></div>
+    </section>
+  </main>
+
+  <!-- 深度付きチャットビュー（Phase 4） -->
+  <section id="view-chat" class="tab-view hidden">
+    <div class="chat-wrap">
+      <div class="card">
+        <h2>
+          <span>深度制御付きユーザーチャット（UI 優先経路）</span>
+          <button id="btn-chat-clear" class="secondary small" type="button">会話クリア</button>
+        </h2>
+        <div class="form-row">
+          <label class="muted">バックエンド:
+            <select id="chat-backend"></select>
+          </label>
+          <label class="muted">モデル:
+            <select id="chat-model"></select>
+          </label>
+          <span id="chat-compat-warn" class="status-badge st-failed" style="display:none;"></span>
+          <label class="muted">思考深度:
+            <select id="chat-depth">
+              <option value="1">Lv.1 (最短・即答)</option>
+              <option value="2">Lv.2 (簡潔)</option>
+              <option value="3" selected>Lv.3 (標準)</option>
+              <option value="4">Lv.4 (丁寧)</option>
+              <option value="5">Lv.5 (詳細分析)</option>
+              <option value="6">Lv.6 (深掘り・検証)</option>
+              <option value="7">Lv.7 (最大熟考)</option>
+            </select>
+          </label>
+          <label class="muted">num_ctx:
+            <select id="chat-num-ctx">
+              <option value="">自動 (既定 8192)</option>
+              <option value="4096">4096</option>
+              <option value="8192">8192</option>
+              <option value="16384">16384</option>
+              <option value="32768">32768</option>
+            </select>
+          </label>
+          <input id="chat-max-tokens" type="number" min="1" placeholder="max_tokens (任意)" style="width:140px;" />
+          <label class="muted" style="display:inline-flex;align-items:center;gap:4px;">
+            <input id="chat-auto-continue" type="checkbox" />
+            自動継続 (Auto-Continue)
+          </label>
+        </div>
+      </div>
+
+      <div id="chat-messages" class="chat-messages">
+        <div class="muted">メッセージを入力して送信すると、リアルタイムストリーミングで応答が表示されます。</div>
+      </div>
+
+      <form id="chat-form" class="card">
+        <textarea id="chat-prompt" placeholder="ローカルLLMへ質問・指示を入力..."></textarea>
+        <div class="form-row" style="justify-content:flex-end;">
+          <button id="btn-chat-stop" type="button" class="danger" disabled>停止</button>
+          <button id="btn-chat-send" type="submit">送信</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- 議会（Council）ビュー（Phase 5） -->
+  <section id="view-council" class="tab-view hidden">
+    <div class="chat-wrap">
+      <div class="card">
+        <h2>
+          <span>複数モデル議会（Council）招集</span>
+          <span id="council-status-badge" class="pill mono">待機中</span>
+        </h2>
+        <div class="form-row">
+          <input id="council-topic" type="text" placeholder="議題（テーマ）を入力..." style="flex:1;min-width:260px;" />
+          <label class="muted">ラウンド数:
+            <input id="council-rounds" type="number" min="1" max="10" value="2" style="width:68px;" />
+          </label>
+          <label class="muted">議長モデル(任意):
+            <select id="council-chair"></select>
+          </label>
+          <label class="muted">num_ctx:
+            <select id="council-num-ctx">
+              <option value="">自動 (既定 8192)</option>
+              <option value="4096">4096</option>
+              <option value="8192">8192</option>
+              <option value="16384">16384</option>
+              <option value="32768">32768</option>
+            </select>
+          </label>
+          <label class="muted" style="display:inline-flex;align-items:center;gap:4px;">
+            <input id="council-allow-serial" type="checkbox" />
+            直列切替を事前許可
+          </label>
+        </div>
+        <div class="form-row">
+          <label class="muted">バックエンド:
+            <select id="council-add-backend"></select>
+          </label>
+          <label class="muted">モデル:
+            <select id="council-add-model"></select>
+          </label>
+          <span id="council-compat-warn" class="status-badge st-failed" style="display:none;"></span>
+          <input id="council-add-role" type="text" placeholder="役割 (例: 設計者)" value="設計者" style="width:150px;" />
+          <label class="muted">深度:
+            <select id="council-add-depth">
+              <option value="1">Lv.1</option>
+              <option value="2">Lv.2</option>
+              <option value="3" selected>Lv.3</option>
+              <option value="4">Lv.4</option>
+              <option value="5">Lv.5</option>
+              <option value="6">Lv.6</option>
+              <option value="7">Lv.7</option>
+            </select>
+          </label>
+          <button id="btn-council-add" type="button" class="secondary">参加者追加</button>
+          <button id="btn-council-start" type="button">議会を招集</button>
+        </div>
+        <table>
+          <thead>
+            <tr><th>モデル</th><th>役割</th><th>深度</th><th>操作</th></tr>
+          </thead>
+          <tbody id="council-participants-body">
+            <tr><td colspan="4" class="muted">参加モデルを 2 つ以上追加してください</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>結論・構造化投票（初回投票不変・分離表示）</span>
+          <span id="council-consensus-badge" class="pill mono">結論状態: -</span>
+        </h2>
+        <div id="council-conclusion-box" class="muted">議会完了後に結論・投票結果が表示されます。</div>
+        <div id="council-votes-area"></div>
+      </div>
+
+      <div class="card">
+        <h2><span>ライブ議論タイムライン</span></h2>
+        <div id="council-timeline" class="chat-messages" style="min-height:220px;max-height:420px;">
+          <div class="muted">発言ログはまだありません。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- オプション（設定）ビュー -->
+  <section id="view-options" class="tab-view hidden">
+    <div class="chat-wrap">
+      <div class="card">
+        <h2>
+          <span>テレメトリ・グラフ更新設定</span>
+          <span id="opt-autosave-status" class="status-badge vram-state-idle">自動保存オン（変更は即時反映されます）</span>
+        </h2>
+        <div class="form-row">
+          <label class="muted">グラフ・監視更新間隔:
+            <select id="opt-refresh-ms">
+              <option value="50">50 ms (非推奨・高負荷)</option>
+              <option value="250">250 ms (超高頻度)</option>
+              <option value="500">500 ms (高頻度)</option>
+              <option value="1000" selected>1000 ms (1秒・既定)</option>
+              <option value="2000">2000 ms (2秒)</option>
+              <option value="5000">5000 ms (5秒)</option>
+              <option value="0">自動更新を停止</option>
+            </select>
+          </label>
+          <label class="muted">グラフ履歴表示幅（秒数）:
+            <select id="opt-history-secs">
+              <option value="30">30 秒</option>
+              <option value="60" selected>60 秒 (既定)</option>
+              <option value="120">120 秒 (2分)</option>
+              <option value="300">300 秒 (5分)</option>
+            </select>
+          </label>
+          <span id="opt-points-info" class="pill mono">サンプル数: 60 点</span>
+        </div>
+        <div class="form-row" style="margin-top:4px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;">
+            <input id="opt-show-meters" type="checkbox" />
+            <span>VRAM・生成速度のメーター UI（半円ゲージ）を表示する</span>
+          </label>
+          <label class="muted">監視データ取得方式:
+            <select id="opt-transport-mode">
+              <option value="ws" selected>WebSocket Push（既定・適応 250/1000ms）</option>
+              <option value="http">HTTP GET ポーリング</option>
+            </select>
+          </label>
+        </div>
+        <div class="muted">設定はブラウザ（localStorage）に自動保存され、即座に監視ダッシュボードへ反映されます。</div>
+      </div>
+
+      <div class="card">
+        <h2><span>調停・飢餓管理設定（Arbiter）</span></h2>
+        <div class="form-row">
+          <label class="muted">UI 救済待ち時間（秒 / 10〜3600）:
+            <input id="opt-rescue-ui-secs" type="number" min="10" max="3600" value="180" style="width:90px;" />
+          </label>
+          <label class="muted">エージェント救済待ち時間（秒 / 10〜3600）:
+            <input id="opt-rescue-agent-secs" type="number" min="10" max="3600" value="300" style="width:90px;" />
+          </label>
+          <label class="muted">救済開始までの最大件数（1〜50）:
+            <input id="opt-rescue-max-def" type="number" min="1" max="50" value="10" style="width:76px;" />
+          </label>
+          <label class="muted">同点時・同一モデル連続上限（1〜50）:
+            <input id="opt-max-streak" type="number" min="1" max="50" value="5" style="width:76px;" />
+          </label>
+        </div>
+        <div class="muted">待ち時間が規定値を超えたジョブを救済対象とし、手動ブースト連投時でも指定件数以内に必ず開始します（モデル切替抑制と両立）。</div>
+      </div>
+
+      <div class="card">
+        <h2><span>実行・ログ上限設定（保護リミット）</span></h2>
+        <div class="form-row">
+          <label class="muted">ログファイル上限（MiB / 1〜512）:
+            <input id="opt-max-log-mb" type="number" min="1" max="512" value="16" style="width:82px;" />
+          </label>
+          <label class="muted">ジョブ最大実行時間（秒 / 30〜7200）:
+            <input id="opt-max-exec-secs" type="number" min="30" max="7200" value="600" style="width:90px;" />
+          </label>
+          <label class="muted">ジョブ出力サイズ上限（KiB / 64〜16384）:
+            <input id="opt-max-output-kib" type="number" min="64" max="16384" value="2048" style="width:96px;" />
+          </label>
+        </div>
+        <div class="muted">ジャーナル／トランスクリプトは上限到達時に 1 世代ローテーション（.1）されます。実行時間・出力上限を超えた推論ジョブは安全に中断されます。</div>
+      </div>
+
+      <div class="card">
+        <h2><span>VRAM / RAM ロード・KV キャッシュ量子化設定</span></h2>
+        <div class="form-row">
+          <label class="muted" style="display:flex;align-items:center;gap:6px;">
+            <input id="opt-allow-multi-load" type="checkbox" />
+            <span>VRAM 複数モデル同時ロードを許可する</span>
+          </label>
+          <span id="opt-multi-load-detail" style="display:none;gap:8px;align-items:center;">
+            <label class="muted">上限モード:
+              <select id="opt-max-loaded-mode">
+                <option value="auto">オート（VRAM 容量に応じて自動）</option>
+                <option value="fixed">個数指定</option>
+              </select>
+            </label>
+            <label id="opt-max-loaded-count-wrap" class="muted" style="display:none;">最大個数（2〜8）:
+              <input id="opt-max-loaded-count" type="number" min="2" max="8" value="2" style="width:68px;" />
+            </label>
+          </span>
+        </div>
+        <div id="opt-ram-swap-row" class="form-row" style="display:none;margin-top:6px;">
+          <label class="muted" style="display:flex;align-items:center;gap:6px;">
+            <input id="opt-enable-ram-swap" type="checkbox" />
+            <span>RAM スワップ高速切替を有効にする</span>
+          </label>
+          <span id="opt-ram-swap-detail" style="display:none;gap:8px;align-items:center;flex-wrap:wrap;">
+            <label class="muted">RAM ウォーム予算:
+              <select id="opt-ram-budget-mode">
+                <option value="auto">オート（空き RAM 安全予算）</option>
+                <option value="fixed">容量指定 (GiB)</option>
+              </select>
+            </label>
+            <label id="opt-ram-budget-gb-wrap" class="muted" style="display:none;">上限 (2〜512 GiB):
+              <input id="opt-ram-budget-gb" type="number" min="2" max="512" value="16" style="width:74px;" />
+            </label>
+            <label class="muted" style="display:flex;align-items:center;gap:4px;">
+              <input id="opt-council-ram-warmup" type="checkbox" checked />
+              <span>議会参加モデルを事前 RAM ウォームアップ</span>
+            </label>
+          </span>
+        </div>
+        <div class="form-row" style="margin-top:6px;flex-wrap:wrap;gap:10px;align-items:center;">
+          <span id="opt-backend-quant-items" style="display:inline-flex;flex-wrap:wrap;gap:10px;align-items:center;"></span>
+        </div>
+        <div id="opt-backend-quant-note" class="muted">※ VRAM 複数ロードと RAM スワップは独立して設定できます。</div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>モデルファイル共有（Ollama → 共有フォルダ ハードリンク同期）</span>
+          <span id="opt-ollama-detect-badge" class="status-badge">確認中...</span>
+        </h2>
+        <div class="form-row">
+          <label class="muted">共有モデルフォルダ（LM Studio / llama.cpp 参照先）:
+            <input id="opt-shared-models-dir" type="text" placeholder="例: D:\llm-models" style="width:240px;" />
+          </label>
+          <button id="btn-opt-browse-shared" type="button" class="secondary small">参照...</button>
+          <label class="muted">Ollama モデルルート（空欄で自動検出）:
+            <input id="opt-ollama-models-dir" type="text" placeholder="既定: %USERPROFILE%\.ollama\models" style="width:240px;" />
+          </label>
+          <button id="btn-opt-browse-ollama" type="button" class="secondary small">参照...</button>
+          <button id="btn-opt-sync-preview" type="button" class="secondary">プレビュー (Dry-run)</button>
+          <button id="btn-opt-sync-run" type="button">ハードリンク同期を実行</button>
+        </div>
+        <div class="muted">同一ドライブ上で追加容量 0 バイトのハードリンク（.gguf）を作成します。プレビューはフォルダ未指定でも確認できます。既存ファイルは上書きせず、Ollama 削除後も共有側ファイルは残ります。</div>
+        <div class="form-row" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
+          <button id="btn-opt-import-gguf" type="button">GGUF ファイルを追加登録...</button>
+          <label class="muted" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+            <input id="opt-import-gguf-ollama" type="checkbox" />
+            Ollama にも同時登録する（ollama create）
+          </label>
+          <span id="opt-import-gguf-status" class="muted mono" style="font-size:12px;"></span>
+        </div>
+        <div id="opt-sync-result" class="muted" style="margin-top:8px;white-space:pre-wrap;font-family:monospace;font-size:12px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>llama.cpp (`llama-server`) 自動起動設定</span>
+          <span id="opt-llama-running-badge" class="status-badge vram-state-idle">待機中</span>
+        </h2>
+        <div class="form-row">
+          <label class="muted">llama.cpp フォルダ（自動検出）:
+            <input id="opt-llama-server-path" type="text" placeholder="未検出（参照ボタンで llama.cpp フォルダを選択）" style="width:300px;" />
+          </label>
+          <button id="btn-opt-browse-llama-bin" type="button" class="secondary small">参照...</button>
+        </div>
+        <div id="opt-llama-detect-info" class="muted" style="margin-top:6px;font-size:12px;"></div>
+        <div id="opt-llama-advanced-row" class="form-row" style="display:none;margin-top:6px;">
+          <label class="muted">追加 DLL フォルダ（任意・cudart 等）:
+            <input id="opt-llama-cpp-dll-dir" type="text" placeholder="別解凍した cudart フォルダ等（任意）" style="width:260px;" />
+          </label>
+          <button id="btn-opt-browse-llama-dll" type="button" class="secondary small">参照...</button>
+          <label class="muted">ポート:
+            <input id="opt-llama-cpp-port" type="number" min="1024" max="65535" value="8080" style="width:82px;" />
+          </label>
+          <label class="muted">オフロード最適化:
+            <select id="opt-llama-offload-mode">
+              <option value="auto">自動（VRAM 実測から最高速 -ngl 算出）</option>
+              <option value="manual">手動 (-ngl 指定)</option>
+            </select>
+          </label>
+          <label id="opt-llama-ngl-wrap" class="muted" style="display:none;">GPU レイヤー (-ngl):
+            <input id="opt-llama-cpp-ngl" type="number" min="0" max="999" value="99" style="width:74px;" />
+          </label>
+          <label class="muted" style="display:flex;align-items:center;gap:4px;">
+            <input id="opt-llama-flash-attn" type="checkbox" checked />
+            <span>Flash Attention (-fa on)</span>
+          </label>
+          <label class="muted">MoE VRAM キャッシュ:
+            <select id="opt-llama-moe-cache-mode">
+              <option value="auto">自動（--moe-cache-fit・推奨）</option>
+              <option value="manual">容量指定（--cpu-moe + --moe-cache-mib）</option>
+              <option value="off">無効（-ngl のみ）</option>
+            </select>
+          </label>
+          <label id="opt-llama-moe-cache-mib-wrap" class="muted" style="display:none;">キャッシュ容量 (MiB):
+            <input id="opt-llama-moe-cache-mib" type="number" min="256" max="65536" value="2048" style="width:86px;" />
+          </label>
+          <label class="muted">既定コンテキスト長 (num_ctx):
+            <select id="opt-default-num-ctx">
+              <option value="4096">4,096 (4K)</option>
+              <option value="8192" selected>8,192 (8K / 標準)</option>
+              <option value="16384">16,384 (16K / MCP推奨)</option>
+              <option value="32768">32,768 (32K / 大規模向け)</option>
+              <option value="65536">65,536 (64K)</option>
+            </select>
+          </label>
+          <label class="muted" style="display:inline-flex;align-items:center;gap:4px;">
+            <input id="opt-auto-ctx-expand" type="checkbox" checked />
+            入力長に応じて自動拡張（縮小再起動なし・モデル最大長上限）
+          </label>
+          <label class="muted">CPU スレッド数 (-t / 空欄=自動):
+            <input id="opt-llama-threads" type="number" min="1" max="128" placeholder="自動" style="width:76px;" />
+          </label>
+        </div>
+        <div class="muted">設定しておくと、UI・MCP から llama-cpp のモデルを推論／ロードした際にスーパーバイザーが自動で llama-server を起動・切替し、アンロードや終了時に自動停止します。</div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>バックエンド・モデル設定</span>
+          <button id="btn-opt-refresh-caps" type="button" class="secondary small">一覧を更新</button>
+        </h2>
+        <div class="form-row">
+          <label class="muted">既定バックエンド:
+            <select id="opt-default-backend"></select>
+          </label>
+          <span class="muted">選択中バックエンドのモデル一覧と、思考制御の個別切替・再検出ができます。</span>
+        </div>
+        <div class="table-wrap">
+          <table id="opt-models-table">
+            <thead>
+              <tr>
+                <th style="width:20%;">モデル名</th>
+                <th style="width:17%;">表示名設定（自動 / デフォルト / 手動）</th>
+                <th style="width:6%;">量子化</th>
+                <th style="width:12%;">対応 KVQ</th>
+                <th style="width:13%;">MoE / アクティブ</th>
+                <th style="width:7%;">ロード状態</th>
+                <th style="width:7%;">思考対応</th>
+                <th style="width:7%;">判定区分</th>
+                <th style="width:11%;">思考制御の切替・操作</th>
+              </tr>
+            </thead>
+            <tbody id="opt-backend-models-body">
+              <tr><td colspan="9" class="muted">モデル情報を読み込み中...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span>レイアウト・表示幅リセット（確認ダイアログ付き）</span></h2>
+        <div class="muted">マウスドラッグで調整したダッシュボード大枠・グラフの位置や高さ、テーブル列幅を個別に初期状態へ戻せます。</div>
+        <div class="form-row" style="margin-top:4px;">
+          <button id="btn-opt-reset-panels" type="button" class="secondary">ダッシュボード大枠の配置・幅・高さをリセット</button>
+          <button id="btn-opt-reset-charts" type="button" class="secondary">グラフの位置・高さをリセット</button>
+          <button id="btn-opt-reset-colwidths" type="button" class="secondary">調停キュー・ジョブ監視の列幅・高さをリセット</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span>ログ記録・プライバシー保護・保存</span></h2>
+        <div class="muted">再起動復旧用の軽量ログ（journal.jsonl）とは別に、不具合解析用の診断メタデータおよび本文ログ（transcript.jsonl）を記録・保存できます。</div>
+        <div class="form-row" style="flex-direction:column;align-items:flex-start;gap:6px;margin-top:4px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;">
+            <input id="opt-record-transcript" type="checkbox" />
+            <span>詳細トランスクリプト記録を有効にする（プロンプト・思考・回答・診断項目を data/jobs/transcript.jsonl へ追記）</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;">
+            <input id="opt-privacy-record" type="checkbox" checked />
+            <span>記録時のプライバシー保護を有効にする（APIキー・Bearer・パスワード等の機密パターンを [REDACTED] 化）</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;">
+            <input id="opt-privacy-export" type="checkbox" checked />
+            <span>出力（保存）時のプライバシー保護を有効にする（保存ファイルから本文を除外＋機密パターンマスク）</span>
+          </label>
+        </div>
+        <div class="form-row" style="margin-top:6px;">
+          <label class="muted">出力形式:
+            <select id="opt-export-format">
+              <option value="jsonl" selected>JSONL (.jsonl)</option>
+              <option value="json">JSON 配列 (.json)</option>
+              <option value="csv">CSV (.csv)</option>
+              <option value="txt">テキスト (.txt)</option>
+            </select>
+          </label>
+          <button id="btn-opt-export-event-log" type="button" class="secondary">ライブイベントログを保存</button>
+          <button id="btn-opt-export-journal" type="button" class="secondary">ジョブジャーナルを保存</button>
+          <button id="btn-opt-export-transcript" type="button" class="secondary">詳細トランスクリプトを保存</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span>個別ログ・履歴リセット（確認ダイアログ付き）</span></h2>
+        <div class="muted">必要な対象だけを個別にリセットできます。ジョブ実行中はサーバー側の履歴・ジャーナルは保護されます。</div>
+        <div class="form-row" style="margin-top:4px;">
+          <button id="btn-opt-reset-event-log" type="button" class="secondary">ライブイベントログ（画面）をリセット</button>
+          <button id="btn-opt-reset-telemetry" type="button" class="secondary">テレメトリグラフ履歴をリセット</button>
+          <button id="btn-opt-reset-jobs" type="button" class="danger">ジョブ監視一覧（メモリ）をリセット</button>
+          <button id="btn-opt-reset-journal" type="button" class="danger">ジャーナルファイル (journal.jsonl) をリセット</button>
+          <button id="btn-opt-reset-transcript" type="button" class="danger">詳細トランスクリプト (transcript.jsonl) をリセット</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script>
+/* __INLINE_JS__ */
+  </script>
+</body>
+</html>
