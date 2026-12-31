@@ -74,7 +74,11 @@ pub struct LlamaCppRuntimeConfig {
     pub models_max: usize,
     /// RAM スワップ高速切替が有効か（`load-mode = none`＋並列プリフェッチ＋LRU 常駐保持）
     pub enable_ram_swap: bool,
-    /// RAM スワップ時のウォーム予算（バイト、None = 16 GiB 既定）
+    /// RAM スワップ予算モード（`"auto"` / `"auto_offset"` / `"fixed"`）
+    pub ram_swap_budget_mode: String,
+    /// RAM スワップ予算オフセット（`auto_offset` 時の `-64..=64` GiB）
+    pub ram_swap_budget_offset_gb: i64,
+    /// RAM スワップ時のウォーム予算（バイト、`fixed` 時のみ有効）
     pub ram_swap_budget_bytes: Option<u64>,
     /// 既定コンテキスト長（`-c`、既定: 8192）
     pub default_ctx: u64,
@@ -452,10 +456,146 @@ pub fn parse_llama_stderr_vram_line(line: &str) -> Option<(String, LlamaVramBuff
 }
 
 /// スーパーバイザーが起動・管理している `llama-server` 子プロセス状態
+/// 親プロセス終了・強制終了・クラッシュ時に子・孫プロセスを OS レベルで一括終了させるガード
+struct ProcessJobGuard {
+    #[cfg(windows)]
+    handle: isize,
+}
+
+#[cfg(windows)]
+impl ProcessJobGuard {
+    /// 子プロセス PID を新規 Job Object（`KILL_ON_JOB_CLOSE`）へ紐づける
+    fn attach_pid(pid: u32) -> Result<Self, String> {
+        #[repr(C)]
+        struct JobObjectBasicLimitInformation {
+            per_process_user_time_limit: i64,
+            per_job_user_time_limit: i64,
+            limit_flags: u32,
+            minimum_working_set_size: usize,
+            maximum_working_set_size: usize,
+            active_process_limit: u32,
+            affinity: usize,
+            priority_class: u32,
+            scheduling_class: u32,
+        }
+
+        #[repr(C)]
+        struct IoCounters {
+            read_operation_count: u64,
+            write_operation_count: u64,
+            other_operation_count: u64,
+            read_transfer_count: u64,
+            write_transfer_count: u64,
+            other_transfer_count: u64,
+        }
+
+        #[repr(C)]
+        struct JobObjectExtendedLimitInformation {
+            basic_limit_information: JobObjectBasicLimitInformation,
+            io_info: IoCounters,
+            process_memory_limit: usize,
+            job_memory_limit: usize,
+            peak_process_memory_used: usize,
+            peak_job_memory_used: usize,
+        }
+
+        const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+        const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+        const PROCESS_SET_QUOTA: u32 = 0x0100;
+        const PROCESS_TERMINATE: u32 = 0x0001;
+
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CreateJobObjectW(
+                lp_job_attributes: *const std::ffi::c_void,
+                lp_name: *const u16,
+            ) -> isize;
+            fn SetInformationJobObject(
+                h_job: isize,
+                job_object_information_class: i32,
+                lp_job_object_information: *const std::ffi::c_void,
+                cb_job_object_information_length: u32,
+            ) -> i32;
+            fn OpenProcess(
+                dw_desired_access: u32,
+                b_inherit_handle: i32,
+                dw_process_id: u32,
+            ) -> isize;
+            fn AssignProcessToJobObject(h_job: isize, h_process: isize) -> i32;
+            fn CloseHandle(h_object: isize) -> i32;
+            fn GetLastError() -> u32;
+        }
+
+        // SAFETY: Windows 標準 kernel32 API を正しく初期化された構造体・ハンドルで呼び出す
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job == 0 {
+                return Err(format!("CreateJobObjectW 失敗 (err={})", GetLastError()));
+            }
+            let mut info: JobObjectExtendedLimitInformation = std::mem::zeroed();
+            info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok_set = SetInformationJobObject(
+                job,
+                JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                (&info as *const JobObjectExtendedLimitInformation).cast(),
+                std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
+            );
+            if ok_set == 0 {
+                let err = GetLastError();
+                let _ = CloseHandle(job);
+                return Err(format!("SetInformationJobObject 失敗 (err={err})"));
+            }
+
+            let proc_handle = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+            if proc_handle == 0 {
+                let err = GetLastError();
+                let _ = CloseHandle(job);
+                return Err(format!("OpenProcess 失敗 (pid={pid}, err={err})"));
+            }
+            let ok_assign = AssignProcessToJobObject(job, proc_handle);
+            let assign_err = if ok_assign == 0 { GetLastError() } else { 0 };
+            let _ = CloseHandle(proc_handle);
+            if ok_assign == 0 {
+                let _ = CloseHandle(job);
+                return Err(format!(
+                    "AssignProcessToJobObject 失敗 (pid={pid}, err={assign_err})"
+                ));
+            }
+            Ok(Self { handle: job })
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ProcessJobGuard {
+    fn drop(&mut self) {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn CloseHandle(h_object: isize) -> i32;
+        }
+        if self.handle != 0 {
+            // SAFETY: 所有している有効な Job Object ハンドルを 1 度だけ閉じる
+            unsafe {
+                let _ = CloseHandle(self.handle);
+            }
+            self.handle = 0;
+        }
+    }
+}
+
+#[cfg(not(windows))]
+impl ProcessJobGuard {
+    fn attach_pid(_pid: u32) -> Result<Self, String> {
+        Ok(Self {})
+    }
+}
+
 struct ManagedProcess {
     mode: ProcessMode,
     port: u16,
     child: Child,
+    /// 子・孫プロセスの孤立防止用 Windows Job Object ガード
+    _job_guard: Option<ProcessJobGuard>,
     stderr_lines: Arc<std::sync::Mutex<VecDeque<String>>>,
     vram_tracker: Arc<std::sync::Mutex<LlamaVramTracker>>,
 }
@@ -515,16 +655,39 @@ impl LlamaCppManagedAdapter {
         self.ram_activity.read().await.clone()
     }
 
+    /// 現在の設定と実測 RAM 情報から RAM スワップの実効予算（バイト）を算出する
+    pub async fn effective_ram_swap_budget_bytes(&self) -> u64 {
+        let cached_bytes: u64 = self
+            .ram_pinned_handles
+            .lock()
+            .await
+            .iter()
+            .map(|(_, _, sz, _)| *sz)
+            .sum();
+        let cfg = self.cfg.read().await;
+        let mode = crate::service::resource_manager::RamSwapBudgetMode::parse_str(
+            &cfg.ram_swap_budget_mode,
+        )
+        .unwrap_or(crate::service::resource_manager::RamSwapBudgetMode::Auto);
+        let fixed_gb = cfg.ram_swap_budget_bytes.map(|b| b / (1024 * 1024 * 1024));
+        let (total, free) = crate::service::resource_manager::query_system_ram_bytes()
+            .map(|(t, f)| (Some(t), Some(f)))
+            .unwrap_or((None, None));
+        crate::service::resource_manager::compute_ram_swap_budget_bytes(
+            mode,
+            cfg.ram_swap_budget_offset_gb,
+            fixed_gb,
+            total,
+            free,
+            cached_bytes,
+        )
+    }
+
     /// 指定モデルをドライブ自動並列プリフェッチで RAM キャッシュへ事前読み込みする
     pub async fn preload_model_to_ram(&self, model: &str) -> SupervisorResult<RamCachedModelInfo> {
         let clean = model.strip_prefix("llama-cpp:").unwrap_or(model).trim();
-        let (shared_dir, budget) = {
-            let cfg = self.cfg.read().await;
-            (
-                cfg.shared_models_dir.clone(),
-                cfg.ram_swap_budget_bytes.unwrap_or(32 * 1024 * 1024 * 1024),
-            )
-        };
+        let shared_dir = self.cfg.read().await.shared_models_dir.clone();
+        let budget = self.effective_ram_swap_budget_bytes().await;
         let path = resolve_gguf_for_model(shared_dir.as_deref(), clean)?;
         let sz = fs::metadata(&path)
             .map(|m| m.len())
@@ -635,11 +798,19 @@ impl LlamaCppManagedAdapter {
         guard.models_max = models_max.clamp(1, 8);
     }
 
-    /// RAM スワップ有効/無効とウォーム予算を同期する（無効化時は保持ハンドルを即時解放）
-    pub async fn set_ram_swap_options(&self, enabled: bool, budget_gb: Option<u64>) {
+    /// RAM スワップ有効/無効とウォーム予算設定を同期する（無効化時は保持ハンドルを即時解放）
+    pub async fn set_ram_swap_options(
+        &self,
+        enabled: bool,
+        budget_mode: &str,
+        budget_offset_gb: i64,
+        budget_gb: Option<u64>,
+    ) {
         {
             let mut guard = self.cfg.write().await;
             guard.enable_ram_swap = enabled;
+            guard.ram_swap_budget_mode = budget_mode.to_string();
+            guard.ram_swap_budget_offset_gb = budget_offset_gb;
             guard.ram_swap_budget_bytes = budget_gb.map(|gb| gb.saturating_mul(1024 * 1024 * 1024));
         }
         if !enabled {
@@ -1282,6 +1453,13 @@ impl LlamaCppManagedAdapter {
                 )));
             }
         };
+        let job_guard = child.id().and_then(|pid| match ProcessJobGuard::attach_pid(pid) {
+            Ok(g) => Some(g),
+            Err(e) => {
+                eprintln!("[WARN] llama-server Router の Job Object 紐づけをスキップしました: {e}");
+                None
+            }
+        });
         let (stderr_lines, vram_tracker) = Self::spawn_stderr_collector(&mut child, None);
 
         {
@@ -1293,6 +1471,7 @@ impl LlamaCppManagedAdapter {
                 },
                 port: cfg.port,
                 child,
+                _job_guard: job_guard,
                 stderr_lines: stderr_lines.clone(),
                 vram_tracker,
             });
@@ -1388,7 +1567,7 @@ impl LlamaCppManagedAdapter {
         // RAM スワップ有効時はロード前にドライブ自動並列プリフェッチで OS RAM キャッシュへ乗せ、
         // 2回目以降の再切替を GB/s 帯域（数秒）で行う
         if cfg.enable_ram_swap {
-            let budget = cfg.ram_swap_budget_bytes.unwrap_or(16 * 1024 * 1024 * 1024);
+            let budget = self.effective_ram_swap_budget_bytes().await;
             self.warmup_models_in_ram(&[model.to_string()], budget)
                 .await;
         }
@@ -1523,6 +1702,13 @@ impl LlamaCppManagedAdapter {
                     )));
                 }
             };
+            let job_guard = child.id().and_then(|pid| match ProcessJobGuard::attach_pid(pid) {
+                Ok(g) => Some(g),
+                Err(e) => {
+                    eprintln!("[WARN] llama-server の Job Object 紐づけをスキップしました: {e}");
+                    None
+                }
+            });
             let (stderr_lines, vram_tracker) =
                 Self::spawn_stderr_collector(&mut child, Some(model.to_string()));
 
@@ -1537,6 +1723,7 @@ impl LlamaCppManagedAdapter {
                     },
                     port: cfg.port,
                     child,
+                    _job_guard: job_guard,
                     stderr_lines: stderr_lines.clone(),
                     vram_tracker,
                 });
@@ -3040,5 +3227,34 @@ mod tests {
         assert!(!is_stdout_error_line(
             "[52200] 0.00.096.554 I srv    load_model: loading model 'K:\\llm-models\\Qwen.gguf'"
         ));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn job_objectガードのdropで子プロセスが自動終了すること() {
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("ダミー子プロセス起動に失敗");
+        let pid = child.id();
+        let guard = ProcessJobGuard::attach_pid(pid).expect("Job Object 紐づけに失敗");
+        assert!(child.try_wait().unwrap().is_none());
+
+        drop(guard);
+        let mut exited = false;
+        for _ in 0..40 {
+            if child.try_wait().unwrap().is_some() {
+                exited = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if !exited {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        assert!(exited, "Job Object Drop 後に子プロセスが自動終了しませんでした");
     }
 }

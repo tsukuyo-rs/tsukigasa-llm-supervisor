@@ -268,8 +268,8 @@ impl Default for SupervisorConfig {
             default_model: "qwen2.5-coder:7b".to_string(),
             default_num_ctx: 8192,
             allowed_origins: vec![
-                "http://localhost".to_string(),
-                "http://127.0.0.1".to_string(),
+                "http://localhost:18081".to_string(),
+                "http://127.0.0.1:18081".to_string(),
             ],
             event_channel_capacity: 1024,
             journal_path: PathBuf::from("data/jobs/journal.jsonl"),

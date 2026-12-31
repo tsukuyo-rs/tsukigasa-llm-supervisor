@@ -307,11 +307,8 @@ impl CouncilService {
                         warmup_models.push(cm.clone());
                     }
                 }
-                let budget_bytes = load_opts
-                    .ram_swap_budget_gb
-                    .map(|gb| gb.saturating_mul(1024 * 1024 * 1024))
-                    .unwrap_or(16 * 1024 * 1024 * 1024);
                 tokio::spawn(async move {
+                    let budget_bytes = llama_clone.effective_ram_swap_budget_bytes().await;
                     llama_clone
                         .warmup_models_in_ram(&warmup_models, budget_bytes)
                         .await;

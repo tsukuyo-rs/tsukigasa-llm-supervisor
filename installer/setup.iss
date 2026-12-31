@@ -36,7 +36,7 @@ Source: "..\target\release\{#MyCoreExeName}"; DestDir: "{app}"; Flags: ignorever
 Source: "..\target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\tsukigasa-llm-supervisor-{#MyAppVersion}.vsix"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\tsukigasa-llm-supervisor-{#MyAppVersion}.vsix"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

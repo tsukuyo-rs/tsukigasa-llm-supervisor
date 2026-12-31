@@ -106,6 +106,8 @@ async fn persist_current_settings(state: &UiWsState) {
         max_loaded_models: load_opts.max_loaded_models,
         load_strategy: Some(load_opts.strategy.as_str().to_string()),
         enable_ram_swap: Some(load_opts.enable_ram_swap),
+        ram_swap_budget_mode: Some(load_opts.ram_swap_budget_mode.clone()),
+        ram_swap_budget_offset_gb: Some(load_opts.ram_swap_budget_offset_gb),
         ram_swap_budget_gb: load_opts.ram_swap_budget_gb,
         council_ram_warmup: Some(load_opts.council_ram_warmup),
         llama_offload_mode: Some(llama_cfg.offload_mode),
@@ -466,6 +468,14 @@ async fn handle_get_options(State(state): State<UiWsState>, headers: HeaderMap) 
         llama_cfg.dll_dir.as_deref(),
     );
     let resource_load = state.resource_manager.get_load_options().await;
+    let ram_swap_effective_budget_bytes = state.llama_cpp.effective_ram_swap_budget_bytes().await;
+    let mut resource_load_json = serde_json::to_value(&resource_load).unwrap_or_else(|_| json!({}));
+    if let Some(obj) = resource_load_json.as_object_mut() {
+        obj.insert(
+            "ram_swap_effective_budget_gb".to_string(),
+            json!((ram_swap_effective_budget_bytes as f64 / (1024.0 * 1024.0 * 1024.0) * 10.0).round() / 10.0),
+        );
+    }
     let backend_quant_catalog = crate::service::capability::backend_quant_catalog();
     let backend_quant_settings = state.capability.export_backend_quant_settings();
     Json(json!({
@@ -473,7 +483,7 @@ async fn handle_get_options(State(state): State<UiWsState>, headers: HeaderMap) 
         "options": options,
         "arbiter": arbiter,
         "limits": limits,
-        "resource_load": resource_load,
+        "resource_load": resource_load_json,
         "active_backend": active_backend,
         "registered_backends": registered_backends,
         "shared_models_dir": shared_models_dir,
@@ -550,6 +560,8 @@ struct SetOptionsBody {
     max_loaded_models: Option<usize>,
     #[serde(default)]
     ram_swap_budget_mode: Option<String>,
+    #[serde(default)]
+    ram_swap_budget_offset_gb: Option<i64>,
     #[serde(default)]
     ram_swap_budget_gb: Option<u64>,
     #[serde(default)]
@@ -809,17 +821,27 @@ async fn handle_set_options(
         }
         None => body.max_loaded_models.map(Some),
     };
-    let ram_budget_update = match body.ram_swap_budget_mode.as_deref() {
-        Some("auto") => Some(None),
-        Some("fixed") => Some(body.ram_swap_budget_gb),
+    let (ram_budget_mode_update, ram_budget_update) = match body.ram_swap_budget_mode.as_deref() {
+        Some("auto") => (
+            Some(crate::service::resource_manager::RamSwapBudgetMode::Auto),
+            Some(None),
+        ),
+        Some("auto_offset") => (
+            Some(crate::service::resource_manager::RamSwapBudgetMode::AutoOffset),
+            Some(None),
+        ),
+        Some("fixed") => (
+            Some(crate::service::resource_manager::RamSwapBudgetMode::Fixed),
+            Some(body.ram_swap_budget_gb),
+        ),
         Some(other) => {
             return (
                 StatusCode::BAD_REQUEST,
-                Json(json!({ "error": format!("ram_swap_budget_mode は auto / fixed を指定してください: {other}") })),
+                Json(json!({ "error": format!("ram_swap_budget_mode は auto / auto_offset / fixed を指定してください: {other}") })),
             )
                 .into_response();
         }
-        None => body.ram_swap_budget_gb.map(Some),
+        None => (None, body.ram_swap_budget_gb.map(Some)),
     };
     if strategy_update.is_some()
         || body.allow_multi_model_load.is_some()
@@ -838,6 +860,19 @@ async fn handle_set_options(
                 ram_budget_update,
                 body.council_ram_warmup,
             )
+            .await
+        {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": e.to_string() })),
+            )
+                .into_response();
+        }
+    }
+    if ram_budget_mode_update.is_some() || body.ram_swap_budget_offset_gb.is_some() {
+        if let Err(e) = state
+            .resource_manager
+            .set_ram_swap_budget_mode(ram_budget_mode_update, body.ram_swap_budget_offset_gb)
             .await
         {
             return (
@@ -880,9 +915,19 @@ async fn handle_set_options(
         .llama_cpp
         .set_ram_swap_options(
             resource_load.enable_ram_swap,
+            &resource_load.ram_swap_budget_mode,
+            resource_load.ram_swap_budget_offset_gb,
             resource_load.ram_swap_budget_gb,
         )
         .await;
+    let ram_swap_effective_budget_bytes = state.llama_cpp.effective_ram_swap_budget_bytes().await;
+    let mut resource_load_json = serde_json::to_value(&resource_load).unwrap_or_else(|_| json!({}));
+    if let Some(obj) = resource_load_json.as_object_mut() {
+        obj.insert(
+            "ram_swap_effective_budget_gb".to_string(),
+            json!((ram_swap_effective_budget_bytes as f64 / (1024.0 * 1024.0 * 1024.0) * 10.0).round() / 10.0),
+        );
+    }
     let backend_quant_catalog = crate::service::capability::backend_quant_catalog();
     let backend_quant_settings = state.capability.export_backend_quant_settings();
     Json(json!({
@@ -890,7 +935,7 @@ async fn handle_set_options(
         "options": options,
         "arbiter": arbiter,
         "limits": limits,
-        "resource_load": resource_load,
+        "resource_load": resource_load_json,
         "active_backend": active_backend,
         "registered_backends": registered_backends,
         "shared_models_dir": shared_models_dir,

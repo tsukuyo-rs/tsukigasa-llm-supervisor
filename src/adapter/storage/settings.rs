@@ -97,7 +97,13 @@ pub struct PersistedSettings {
     /// RAM スワップ高速切替の有効/無効（独立フラグ）
     #[serde(default)]
     pub enable_ram_swap: Option<bool>,
-    /// RAM スワップ時のウォームキャッシュ予算（GiB、None = オート）
+    /// RAM スワップ予算モード（`"auto"` / `"auto_offset"` / `"fixed"`）
+    #[serde(default)]
+    pub ram_swap_budget_mode: Option<String>,
+    /// RAM スワップ予算オフセット（`auto_offset` 時の `-64..=64` GiB）
+    #[serde(default)]
+    pub ram_swap_budget_offset_gb: Option<i64>,
+    /// RAM スワップ時のウォームキャッシュ予算（GiB、`fixed` 時のみ有効）
     #[serde(default)]
     pub ram_swap_budget_gb: Option<u64>,
     /// `ram_swap` 時に議会参加モデルを事前 RAM ウォームアップするか

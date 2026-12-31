@@ -1,9 +1,9 @@
 # ローカルLLMスーパーバイザー Phase 7 処理フロー・API・運用リファレンス
 
 > **更新日**: 2026-12-29
-> **関連正本**: `docs/recommended_architecture.md`（v1.4） / `docs/roadmap/phase6_to_8_roadmap.md` / `docs/reports/moe_and_ram_swap_report.md`
+> **関連正本**: `docs/architecture.md`（v1.4） / `docs/roadmap.md` / `docs/benchmarks/moe_and_ram_swap.md`
 
-本ドキュメントは、Phase 7 完了時点における **マルチバックエンド推論（Ollama / `llama.cpp` Router / LM Studio）・コンテキスト長自動拡張＆モデル最大長クランプ・並列チャンク RAM スワップ・VRAM 実測ハイブリッド・議会（Council）・GGUF 登録・ワンクリック解放** の処理フローと検証手順をまとめたものです。
+本ドキュメントは、v0.1.0 時点における **マルチバックエンド推論（Ollama / `llama.cpp` Router / LM Studio）・コンテキスト長自動拡張＆モデル最大長クランプ・並列チャンク RAM スワップ・VRAM 実測ハイブリッド・議会（Council）・GGUF 登録・ワンクリック解放** の処理フローと検証手順をまとめたものです。
 
 ---
 
@@ -105,5 +105,5 @@ cargo test --offline
 cargo build --offline
 
 # Phase 7 統合 E2E 回帰テスト
-python scripts\verify_phase7.py
+python scripts\verify_phase7.py  # 開発用回帰検証スクリプト（公開リポジトリ未同梱）
 ```

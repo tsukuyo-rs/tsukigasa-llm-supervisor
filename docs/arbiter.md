@@ -1,7 +1,7 @@
 # 調停アルゴリズム（Arbiter）リファレンス（Phase 6a）
 
 > **対象コード**: [arbiter.rs](../src/service/arbiter.rs) / [config.rs](../src/config.rs)
-> **関連正本**: [recommended_architecture.md](architecture.md) / [phase6_to_8_roadmap.md](roadmap.md)
+> **関連正本**: [architecture.md](architecture.md) / [roadmap.md](roadmap.md)
 
 ---
 

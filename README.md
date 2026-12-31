@@ -14,6 +14,8 @@
 
 ## クイックスタート（配布版で最初の推論まで）
 
+> **準備中**: 初回バイナリ配布（[GitHub Releases](https://github.com/tsukuyo-rs/tsukigasa-llm-supervisor/releases)）は現在準備中です。それまでは下の「[ソースからのビルド・配布パッケージ生成](#ソースからのビルド配布パッケージ生成)」をご利用ください。
+
 1. **入手と検証**: [GitHub Releases](https://github.com/tsukuyo-rs/tsukigasa-llm-supervisor/releases) から配布物 `tsukigasa-llm-supervisor-v0.1.0-win-x64.zip` と `SHA256SUMS.txt` を入手し、PowerShell でハッシュを算出して `SHA256SUMS.txt` の該当行の値と一致することを確認します。
    ```powershell
    Get-FileHash .\tsukigasa-llm-supervisor-v0.1.0-win-x64.zip -Algorithm SHA256
@@ -105,11 +107,12 @@ python scripts\package_release.py
 
 ## 開発者向けドキュメント
 
-詳細な設計・内部仕様・ベンチマーク・回帰検証手順は `docs/` 配下に整理しています：
+詳細な設計・内部仕様・ベンチマーク・回帰検証手順は `docs/` 配下に整理しています（※ リポジトリ内ドキュメントへのリンクです。ZIP 配布版には `docs/` は未同梱）：
 - アーキテクチャ設計書: [docs/architecture.md](docs/architecture.md)
 - 処理フロー・API リファレンス: [docs/api_and_flow.md](docs/api_and_flow.md)
 - 全ファイル・全 API 詳細解説: [docs/reference.md](docs/reference.md)
 - MoE 最適化＆RAM スワップ実測レポート: [docs/benchmarks/moe_and_ram_swap.md](docs/benchmarks/moe_and_ram_swap.md)
+- RAM スワップ＆RAM→VRAM 転送ベンチマーク（NVMe 移行後）: [docs/benchmarks/ram_swap_benchmark.md](docs/benchmarks/ram_swap_benchmark.md)
 - 開発ロードマップ: [docs/roadmap.md](docs/roadmap.md)
 
 ---
@@ -134,6 +137,8 @@ It consists of two lightweight executables — the core server (`tsukigasa-llm-s
 > **Important License Notice**: This software is **not** OSI-approved Open Source (OSS). It is provided under a **Source-Available, personal-use-only, no-redistribution license** ([LICENSE](LICENSE)). Any organizational, employer-issued device, sole proprietorship, freelance, or commercial use requires a separate written agreement. **Crawling, training, evaluation, or other use by Anthropic (including Claude and ClaudeBot) is strictly prohibited.** The Japanese version of `LICENSE` is authoritative.
 
 ## Quickstart
+
+> **Coming Soon**: Prebuilt binary releases on [GitHub Releases](https://github.com/tsukuyo-rs/tsukigasa-llm-supervisor/releases) are currently being prepared. Until then, please build from source using the instructions in [Building from Source](#building-from-source) below.
 
 1. **Download & Verify**: Download `tsukigasa-llm-supervisor-v0.1.0-win-x64.zip` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/tsukuyo-rs/tsukigasa-llm-supervisor/releases), then verify the SHA-256 hash matches the corresponding entry in `SHA256SUMS.txt`.
    ```powershell
@@ -182,3 +187,10 @@ It consists of two lightweight executables — the core server (`tsukigasa-llm-s
   ```
 - **Third-Party Notices**: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) (all 87 Rust crates audited as permissive licenses only).
 - **Commercial / Organizational Licensing Inquiries**: Organizations must contact from an official organizational email address; sole proprietors/freelancers from a business or verifiable contact: `contact.tjcl@gmail.com` (a separate written agreement is required).
+- **Documentation** (in repository; not bundled in the ZIP archive):
+  - [docs/architecture.md](docs/architecture.md)
+  - [docs/api_and_flow.md](docs/api_and_flow.md)
+  - [docs/reference.md](docs/reference.md)
+  - [docs/benchmarks/moe_and_ram_swap.md](docs/benchmarks/moe_and_ram_swap.md)
+  - [docs/benchmarks/ram_swap_benchmark.md](docs/benchmarks/ram_swap_benchmark.md)
+  - [docs/roadmap.md](docs/roadmap.md)

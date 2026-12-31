@@ -1,7 +1,7 @@
 # ローカルLLMスーパーバイザー 推奨アーキテクチャ構成
 
-> **v1.4 / 2026-12-29**: Phase 7 完了および運用強化（`llama.cpp` Router 常駐管理・MoE VRAM キャッシュ最適化・並列チャンク RAM スワップ・VRAM 実測ハイブリッド［`stderr`/`stdout`＋`nvidia-smi`、`CUDA_Host` 除外・KV/RS 実測］・モデル最大コンテキスト長自動検出＆段階バケット自動拡張・GGUF 登録・ワンクリック解放モード・対応外モデル検出・240° ゲージ）を反映しました。実機ベンチマークは `docs/reports/moe_and_ram_swap_report.md` を参照してください。
-> **v1.3 / 2026-12-23**: Phase 5 完了後の外部レビューおよび設計見直しを反映しました。主な改訂点：(1) **配下 MCP サーバーの起動・監視・ツール中継およびスーパーバイザー内ツール実行ループを Phase 6a で廃止し、責務外（将来の追加予定にもしない）**と確定（初回公開は推論ジョブの投入・照会・取消のみとし、ツール利用・承認は IDE 側で完結）、(2) Windows ネイティブ標準バックエンドを **`Ollama` / `llama.cpp` (`llama-server`) / `LM Studio`**（複数登録可・初回公開は選択した 1 つを使用）へ整理し `vLLM` 等を Linux/WSL2 互換枠へ変更、(3) 今後の開発を **Phase 6a / 6b / 7 / 8** に分割（詳細は `docs/roadmap/phase6_to_8_roadmap.md`）。
+> **v1.4 / 2026-12-29**: Phase 7 完了および運用強化（`llama.cpp` Router 常駐管理・MoE VRAM キャッシュ最適化・並列チャンク RAM スワップ・VRAM 実測ハイブリッド［`stderr`/`stdout`＋`nvidia-smi`、`CUDA_Host` 除外・KV/RS 実測］・モデル最大コンテキスト長自動検出＆段階バケット自動拡張・GGUF 登録・ワンクリック解放モード・対応外モデル検出・240° ゲージ）を反映しました。実機ベンチマークは `docs/benchmarks/moe_and_ram_swap.md` を参照してください。
+> **v1.3 / 2026-12-23**: Phase 5 完了後の外部レビューおよび設計見直しを反映しました。主な改訂点：(1) **配下 MCP サーバーの起動・監視・ツール中継およびスーパーバイザー内ツール実行ループを Phase 6a で廃止し、責務外（将来の追加予定にもしない）**と確定（初回公開は推論ジョブの投入・照会・取消のみとし、ツール利用・承認は IDE 側で完結）、(2) Windows ネイティブ標準バックエンドを **`Ollama` / `llama.cpp` (`llama-server`) / `LM Studio`**（複数登録可・初回公開は選択した 1 つを使用）へ整理し `vLLM` 等を Linux/WSL2 互換枠へ変更、(3) 今後の開発を **Phase 6a / 6b / 7 / 8** に分割（詳細は `docs/roadmap.md`）。
 > **v1.2 / 2026-12-15**: 本書の構造・責務・状態遷移・プロトコル仕様を確定仕様とし、数値・閾値はすべて Phase 0〜3 の実測で調整する暫定の初期デフォルト値（付録A）とします。v1.2 では Phase 3a 完了を反映し、Phase 3b〜5 の UI 開発を本体内蔵の単一 Web UI（`http://127.0.0.1:18081/`）へ一本化しました。
 
 本ドキュメントは、これまでの要件整理に基づく **「ローカルLLMスーパーバイザー」** の推奨構成および主要仕様をまとめたものです。
@@ -339,7 +339,7 @@ src/
 
 ## 8. 開発ロードマップ（Phase 0〜8）と Phase 0 完了条件
 
-後から変更しにくい責務境界・状態遷移を先に定義しつつ、実測が必要な数値や運用ポリシーは動くシステムから調整するため、以下の**縦割り段階開発**を採用する。Phase 6a〜8 の詳細な受け入れ基準・検証項目は `docs/roadmap/phase6_to_8_roadmap.md` を正本とする。
+後から変更しにくい責務境界・状態遷移を先に定義しつつ、実測が必要な数値や運用ポリシーは動くシステムから調整するため、以下の**縦割り段階開発**を採用する。Phase 6a〜8 の詳細な受け入れ基準・検証項目は `docs/roadmap.md` を正本とする。
 
 | Phase | 状態 | 実装内容 | 目的 |
 | :--- | :---: | :--- | :--- |
@@ -352,9 +352,9 @@ src/
 | **Phase 4** | 完了 | **Capability・深度制御の高度化**: マルチバックエンド差異の吸収、`list_models` の Capability Registry 連携、**内蔵 Web UI** への深度付きチャット画面追加 | バックエンド差異の吸収 |
 | **Phase 5** | 完了 | **議会（Council）機能・UI/観測性拡充**: 親子ジョブ、構造化投票、合意状態管理、思考自動検出、表示名手動設定、トランスクリプト＆プライバシー保護、複数ロード済みモデル調停、キュー FLIP アニメーション | 複数モデル協調と運用観測性 |
 | **Phase 6a** | 完了 | **調停公平性・飢餓管理オプション・配下 MCP 廃止**: 調停改善（UI 優先・エージェント上限 900・ヒステリシス・飢餓救済＆猶予カウント厳密化・仮想時計 2 観点テスト・UI オプション化）、配下 MCP・ツール実行ループの完全削除（直前に Git タグ `archive/pre-sub-mcp-removal` 付与）。※ローカル認証は将来拡張へ延期 | 調停の公平性と責務純化 |
-| **Phase 6b** | 完了 | **ログ・ジョブ・UI 堅牢化と異常系 E2E**: ログ所有者限定権限＆1世代ローテーション＆CSV 数式対策、ジョブ実行時間・出力上限（UI オプション対応）、内蔵 UI XSS 監査、冪等キー（`idempotency_key`）、期限切れ ID（`410 expired`）と不存在 ID（`404 not_found`）の区別、`num_ctx` 縮小後入力超過エラー・LRU 退避候補選定、異常系 E2E（`scripts/verify_phase6b.py`） | 障害耐性と日常運用の安全性 |
-| **Phase 7** | 完了 | **Windows マルチバックエンド拡充・`llama.cpp` 管理強化 & 設定永続化**: `Ollama` / `llama.cpp` (`llama-server`) / `LM Studio` の複数登録と単一選択（`active_backend`）、`llama.cpp` Router 常駐管理・MoE VRAM キャッシュ最適化・並列チャンク RAM スワップ・VRAM 実測ハイブリッド（`stderr`/`stdout`＋`nvidia-smi`、`CUDA_Host` 除外）・GGUF 事前検出（思考・最大コンテキスト長・非互換）・段階バケット自動拡張・`-t` スレッド数・GGUF 登録・ワンクリック解放モード・240° ゲージ、Ollama→共有フォルダのハードリンク同期、手動設定の所有者限定 JSON 永続化（`scripts/verify_phase7.py` / `docs/reports/moe_and_ram_swap_report.md`） | Windows 環境での実用性・高速化・再起動耐性 |
-| **Phase 8** | 完了 | **ライセンス仕上げ・公開準備・配布パッケージ化**: `LICENSE` v1.0 確定（個人所有環境での私的利用限定・勤務先 PC 私用禁止・法人書面契約必須・Anthropic/Claude 除外・GitHub 規約整合）、`THIRD_PARTY_NOTICES.txt` 自動監査・生成（全 87 クレート）、UI ソース分割（`web/src/`）＆`build.rs` 単一 HTML 自動結合、ネイティブ Rust タスクトレイ `.exe`・`.vsix` 拡張機能・Inno Setup 定義・`package_release.py`・`README.md` 整備 | 公開品質・配布対応 |
+| **Phase 6b** | 完了 | **ログ・ジョブ・UI 堅牢化と異常系 E2E**: ログ所有者限定権限＆1世代ローテーション＆CSV 数式対策、ジョブ実行時間・出力上限（UI オプション対応）、内蔵 UI XSS 監査、冪等キー（`idempotency_key`）、期限切れ ID（`410 expired`）と不存在 ID（`404 not_found`）の区別、`num_ctx` 縮小後入力超過エラー・LRU 退避候補選定、異常系 E2E（`scripts/verify_phase6b.py`（開発用・未同梱）） | 障害耐性と日常運用の安全性 |
+| **Phase 7** | 完了 | **Windows マルチバックエンド拡充・`llama.cpp` 管理強化 & 設定永続化**: `Ollama` / `llama.cpp` (`llama-server`) / `LM Studio` の複数登録と単一選択（`active_backend`）、`llama.cpp` Router 常駐管理・MoE VRAM キャッシュ最適化・並列チャンク RAM スワップ・VRAM 実測ハイブリッド（`stderr`/`stdout`＋`nvidia-smi`、`CUDA_Host` 除外）・GGUF 事前検出（思考・最大コンテキスト長・非互換）・段階バケット自動拡張・`-t` スレッド数・GGUF 登録・ワンクリック解放モード・240° ゲージ、Ollama→共有フォルダのハードリンク同期、手動設定の所有者限定 JSON 永続化（`scripts/verify_phase7.py`（開発用・未同梱） / `docs/benchmarks/moe_and_ram_swap.md`） | Windows 環境での実用性・高速化・再起動耐性 |
+| **Phase 8** | 完了 | **ライセンス仕上げ・公開準備・配布パッケージ化**: `LICENSE` v1.0 確定（個人所有環境での私的利用限定・勤務先 PC 私用禁止・法人書面契約必須・Anthropic/Claude 除外・GitHub 規約整合）、`THIRD_PARTY_NOTICES.txt` 自動監査・生成（全 87 クレート）、UI ソース分割（`web/src/`）＆`build.rs` 単一 HTML 自動結合、ネイティブ Rust タスクトレイ `.exe`・`.vsix` 拡張機能（後日公開予定）・Inno Setup 定義・`package_release.py`・`README.md` 整備 | 公開品質・配布対応 |
 
 ### Phase 0（最小縦割りプロトタイプ）の完了条件
 以下の一連の動作が一気通貫で確認できた時点で Phase 0 完了とする：

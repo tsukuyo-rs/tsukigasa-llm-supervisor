@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 use tokio::sync::RwLock;
 
@@ -58,6 +58,97 @@ impl VramLoadStrategy {
     }
 }
 
+/// RAM スワップ予算の決定モード
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RamSwapBudgetMode {
+    /// 空き RAM 安全予算を自動算出
+    Auto,
+    /// 自動算出値にオフセット（±GiB）を加減算
+    AutoOffset,
+    /// 固定容量（GiB）を指定
+    Fixed,
+}
+
+impl RamSwapBudgetMode {
+    /// 文字列からモードを解析する
+    pub fn parse_str(s: &str) -> Option<Self> {
+        match s.trim() {
+            "auto" => Some(Self::Auto),
+            "auto_offset" => Some(Self::AutoOffset),
+            "fixed" => Some(Self::Fixed),
+            _ => None,
+        }
+    }
+
+    /// 永続化・API 表示用の文字列表現を返す
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::AutoOffset => "auto_offset",
+            Self::Fixed => "fixed",
+        }
+    }
+}
+
+/// RAM スワップ予算のフォールバック上限（RAM 情報取得失敗時のみ使用: 16 GiB）
+pub const DEFAULT_RAM_SWAP_FALLBACK_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+/// RAM スワップ予算の OS 安全マージン最小値（8 GiB）
+pub const RAM_SWAP_MIN_SAFETY_MARGIN_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+/// RAM スワップ予算のオフセット最小・最大（GiB）
+pub const RAM_SWAP_OFFSET_MIN_GB: i64 = -64;
+pub const RAM_SWAP_OFFSET_MAX_GB: i64 = 64;
+
+/// 物理 RAM 情報から RAM スワップの安全予算（バイト）を算出する共通関数
+///
+/// - `auto`: `(ram_free + ram_cached) - max(8 GiB, total × 20%)`
+/// - `auto_offset`: `auto` 算出値 + `offset_gb × 1 GiB`（`0..=total - safety_margin` でクランプ）
+/// - `fixed`: `fixed_gb × 1 GiB`（未指定時は `auto` と同じ）
+pub fn compute_ram_swap_budget_bytes(
+    mode: RamSwapBudgetMode,
+    offset_gb: i64,
+    fixed_gb: Option<u64>,
+    ram_total_bytes: Option<u64>,
+    ram_free_bytes: Option<u64>,
+    ram_cached_bytes: u64,
+) -> u64 {
+    let gib = 1024u64 * 1024 * 1024;
+    if mode == RamSwapBudgetMode::Fixed {
+        if let Some(gb) = fixed_gb {
+            return gb.saturating_mul(gib);
+        }
+    }
+
+    let (Some(total), Some(free)) = (ram_total_bytes, ram_free_bytes) else {
+        // RAM 情報取得失敗時の安全なフォールバック
+        return match mode {
+            RamSwapBudgetMode::AutoOffset => {
+                let base_i128 = DEFAULT_RAM_SWAP_FALLBACK_BYTES as i128;
+                let off_i128 = (offset_gb.clamp(RAM_SWAP_OFFSET_MIN_GB, RAM_SWAP_OFFSET_MAX_GB) as i128)
+                    .saturating_mul(gib as i128);
+                base_i128.saturating_add(off_i128).max(0) as u64
+            }
+            _ => DEFAULT_RAM_SWAP_FALLBACK_BYTES,
+        };
+    };
+
+    let safety_margin = (total / 5).max(RAM_SWAP_MIN_SAFETY_MARGIN_BYTES);
+    let max_usable = total.saturating_sub(safety_margin);
+    let base = free
+        .saturating_add(ram_cached_bytes)
+        .saturating_sub(safety_margin)
+        .min(max_usable);
+
+    match mode {
+        RamSwapBudgetMode::Auto | RamSwapBudgetMode::Fixed => base,
+        RamSwapBudgetMode::AutoOffset => {
+            let clamped_off = offset_gb.clamp(RAM_SWAP_OFFSET_MIN_GB, RAM_SWAP_OFFSET_MAX_GB);
+            let adj = (base as i128).saturating_add((clamped_off as i128).saturating_mul(gib as i128));
+            adj.clamp(0, max_usable as i128) as u64
+        }
+    }
+}
+
 /// VRAM / RAM ロード戦略の動的設定（UI オプション・永続化対象）
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct ResourceLoadOptions {
@@ -69,7 +160,11 @@ pub struct ResourceLoadOptions {
     pub max_loaded_models: Option<usize>,
     /// RAM スワップ高速切替を有効化するか（独立フラグ・複数ロードと併用可能）
     pub enable_ram_swap: bool,
-    /// RAM スワップ時のウォームキャッシュ予算上限（GiB、None = オート）
+    /// RAM スワップ予算モード（`"auto"` / `"auto_offset"` / `"fixed"`）
+    pub ram_swap_budget_mode: String,
+    /// RAM スワップ予算オフセット（`auto_offset` 時の `-64..=64` GiB）
+    pub ram_swap_budget_offset_gb: i64,
+    /// RAM スワップ時のウォームキャッシュ予算上限（GiB、`fixed` 時のみ有効）
     pub ram_swap_budget_gb: Option<u64>,
     /// RAM スワップ有効時に議会参加モデルを事前 RAM ウォームアップするか（既定 true）
     pub council_ram_warmup: bool,
@@ -210,6 +305,8 @@ impl ResourceManager {
                 allow_multi_model_load: init_multi,
                 max_loaded_models: None,
                 enable_ram_swap: false,
+                ram_swap_budget_mode: "auto".to_string(),
+                ram_swap_budget_offset_gb: 0,
                 ram_swap_budget_gb: None,
                 council_ram_warmup: true,
             })),
@@ -249,6 +346,8 @@ impl ResourceManager {
                 allow_multi_model_load: init_multi,
                 max_loaded_models: None,
                 enable_ram_swap: false,
+                ram_swap_budget_mode: "auto".to_string(),
+                ram_swap_budget_offset_gb: 0,
                 ram_swap_budget_gb: None,
                 council_ram_warmup: true,
             })),
@@ -321,6 +420,32 @@ impl ResourceManager {
         self.load_options.read().await.clone()
     }
 
+    /// RAM スワップ予算のモード・オフセットを更新する（`set_load_options` と独立して利用可能）
+    pub async fn set_ram_swap_budget_mode(
+        &self,
+        mode: Option<RamSwapBudgetMode>,
+        offset_gb: Option<i64>,
+    ) -> SupervisorResult<ResourceLoadOptions> {
+        if let Some(off) = offset_gb {
+            if !(RAM_SWAP_OFFSET_MIN_GB..=RAM_SWAP_OFFSET_MAX_GB).contains(&off) {
+                return Err(crate::error::SupervisorError::Validation(format!(
+                    "RAM スワップ予算オフセットは {RAM_SWAP_OFFSET_MIN_GB}〜{RAM_SWAP_OFFSET_MAX_GB} GiB の範囲で指定してください"
+                )));
+            }
+        }
+        let mut guard = self.load_options.write().await;
+        if let Some(m) = mode {
+            guard.ram_swap_budget_mode = m.as_str().to_string();
+            if m != RamSwapBudgetMode::Fixed {
+                guard.ram_swap_budget_gb = None;
+            }
+        }
+        if let Some(off) = offset_gb {
+            guard.ram_swap_budget_offset_gb = off;
+        }
+        Ok(guard.clone())
+    }
+
     /// VRAM / RAM ロード設定を更新する（`allow_multi_model_load` と `enable_ram_swap` は独立して併用可能）
     #[allow(clippy::too_many_arguments)]
     pub async fn set_load_options(
@@ -372,6 +497,11 @@ impl ResourceManager {
         }
         if let Some(gb) = ram_swap_budget_gb {
             guard.ram_swap_budget_gb = gb;
+            if gb.is_some() {
+                guard.ram_swap_budget_mode = "fixed".to_string();
+            } else if guard.ram_swap_budget_mode == "fixed" {
+                guard.ram_swap_budget_mode = "auto".to_string();
+            }
         }
         if let Some(w) = council_ram_warmup {
             guard.council_ram_warmup = w;
@@ -1430,6 +1560,98 @@ mod tests {
         assert!(both_opts.enable_ram_swap);
         assert_eq!(both_opts.max_loaded_models, Some(3));
         assert_eq!(both_opts.ram_swap_budget_gb, Some(16));
+        assert_eq!(both_opts.ram_swap_budget_mode, "fixed");
+
+        // オフセット範囲バリデーション（-64..=64 正常、範囲外エラー）
+        assert!(rm
+            .set_ram_swap_budget_mode(Some(RamSwapBudgetMode::AutoOffset), Some(-65))
+            .await
+            .is_err());
+        assert!(rm
+            .set_ram_swap_budget_mode(Some(RamSwapBudgetMode::AutoOffset), Some(65))
+            .await
+            .is_err());
+        let off_opts = rm
+            .set_ram_swap_budget_mode(Some(RamSwapBudgetMode::AutoOffset), Some(-4))
+            .await
+            .unwrap();
+        assert_eq!(off_opts.ram_swap_budget_mode, "auto_offset");
+        assert_eq!(off_opts.ram_swap_budget_offset_gb, -4);
+        assert_eq!(off_opts.ram_swap_budget_gb, None);
+    }
+
+    #[test]
+    fn ramスワップ予算の自動と自動オフセットと固定算出が正しいこと() {
+        let gib = 1024u64 * 1024 * 1024;
+        // 64 GiB 総量・36 GiB 空き・10 GiB キャッシュ済み → safety = max(8, 12.8) = 12.8 GiB
+        let total = 64 * gib;
+        let free = 36 * gib;
+        let cached = 10 * gib;
+        let safety = (total / 5).max(8 * gib);
+        let auto_b = compute_ram_swap_budget_bytes(
+            RamSwapBudgetMode::Auto,
+            0,
+            None,
+            Some(total),
+            Some(free),
+            cached,
+        );
+        assert_eq!(auto_b, free + cached - safety);
+
+        // 負オフセット（-4 GiB）
+        let minus = compute_ram_swap_budget_bytes(
+            RamSwapBudgetMode::AutoOffset,
+            -4,
+            None,
+            Some(total),
+            Some(free),
+            cached,
+        );
+        assert_eq!(minus, auto_b - 4 * gib);
+
+        // 正オフセット超過時は total - safety でクランプ
+        let plus_clamp = compute_ram_swap_budget_bytes(
+            RamSwapBudgetMode::AutoOffset,
+            40,
+            None,
+            Some(total),
+            Some(free),
+            cached,
+        );
+        assert_eq!(plus_clamp, total - safety);
+
+        // 負オフセット過大時は 0 でクランプ
+        let zero_clamp = compute_ram_swap_budget_bytes(
+            RamSwapBudgetMode::AutoOffset,
+            -64,
+            None,
+            Some(total),
+            Some(free),
+            cached,
+        );
+        assert_eq!(zero_clamp, 0);
+
+        // 固定モードは指定値そのまま
+        let fixed = compute_ram_swap_budget_bytes(
+            RamSwapBudgetMode::Fixed,
+            -4,
+            Some(24),
+            Some(total),
+            Some(free),
+            cached,
+        );
+        assert_eq!(fixed, 24 * gib);
+
+        // RAM 取得不可時のフォールバックは 16 GiB
+        let fb = compute_ram_swap_budget_bytes(
+            RamSwapBudgetMode::Auto,
+            0,
+            None,
+            None,
+            None,
+            0,
+        );
+        assert_eq!(fb, 16 * gib);
     }
 
     #[test]

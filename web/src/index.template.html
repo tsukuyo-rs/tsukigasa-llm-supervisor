@@ -541,12 +541,17 @@
             <label class="muted">RAM ウォーム予算:
               <select id="opt-ram-budget-mode">
                 <option value="auto">オート（空き RAM 安全予算）</option>
+                <option value="auto_offset">オート ± オフセット (GiB)</option>
                 <option value="fixed">容量指定 (GiB)</option>
               </select>
+            </label>
+            <label id="opt-ram-budget-offset-wrap" class="muted" style="display:none;">オフセット (-64〜+64 GiB):
+              <input id="opt-ram-budget-offset-gb" type="number" min="-64" max="64" step="1" value="0" style="width:74px;" />
             </label>
             <label id="opt-ram-budget-gb-wrap" class="muted" style="display:none;">上限 (2〜512 GiB):
               <input id="opt-ram-budget-gb" type="number" min="2" max="512" value="16" style="width:74px;" />
             </label>
+            <span id="opt-ram-budget-effective" class="muted" style="font-size:12px;"></span>
             <label class="muted" style="display:flex;align-items:center;gap:4px;">
               <input id="opt-council-ram-warmup" type="checkbox" checked />
               <span>議会参加モデルを事前 RAM ウォームアップ</span>

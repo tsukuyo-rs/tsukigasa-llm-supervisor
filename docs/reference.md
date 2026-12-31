@@ -1,9 +1,9 @@
 # ローカルLLMスーパーバイザー Phase 7 全ファイル・全API詳細解説書
 
 > **更新日**: 2026-12-29
-> **関連正本**: `docs/recommended_architecture.md`（v1.4） / `docs/roadmap/phase6_to_8_roadmap.md`
+> **関連正本**: `docs/architecture.md`（v1.4） / `docs/roadmap.md`
 
-本ドキュメントは、Phase 7 完了時点における **`src/` 配下 30 ファイル** および **`web/index.html`（バイナリ内蔵・外部依存ゼロ・4 タブ構成）** のレイヤー構成・全モジュール責務・全 HTTP/WS API・永続化設定を網羅した詳細リファレンスです。
+本ドキュメントは、v0.1.0 時点における **`src/` 配下 30 ファイル** および **`web/src/index.template.html`（ビルド時結合）（バイナリ内蔵・外部依存ゼロ・4 タブ構成）** のレイヤー構成・全モジュール責務・全 HTTP/WS API・永続化設定を網羅した詳細リファレンスです。
 
 ---
 

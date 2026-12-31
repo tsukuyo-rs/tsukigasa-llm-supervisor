@@ -1,8 +1,8 @@
 # Phase 6a〜8 開発ロードマップ（完全版）
 
 > **作成日**: 2026-12-23
-> **関連正本**: `docs/recommended_architecture.md`（v1.3）
-> **前提**: Phase 0〜5 完了後の外部レビュー（GPT / Claude）および Windows ネイティブ運用方針を反映した実行ロードマップ。各フェーズの実装着手時には個別実装計画を作成して進める。**テストは各項目の実装と同時に作成する。**
+> **関連正本**: `docs/architecture.md`（v1.3）
+> **前提**: Phase 0〜5 完了後の設計見直し・静的レビューおよび Windows ネイティブ運用方針を反映した実行ロードマップ。各フェーズの実装着手時には個別実装計画を作成して進める。**テストは各項目の実装と同時に作成する。**
 
 ---
 
@@ -102,7 +102,7 @@
 - **初回公開は選択した 1 バックエンドを使用**する（複数バックエンドの同時利用・跨ぎ調停は将来の更新）。
 - **`llama.cpp` (`llama-server`) 連携強化（Router 常駐・MoE・RAM スワップ・VRAM 実測）**:
   - OpenAI 互換推論・`/props`・`/slots` 実測に加え、共有モデルフォルダ向けの Router プリセット INI 自動生成（`--models-preset` / `--models-max` / `--models-autoload` / `load-mode = none` / `log-verbosity = 4`）による無再起動モデル切替に対応。
-  - MoE モデル向け VRAM キャッシュ最適化（`auto` = `--moe-cache-fit` / `manual` = `--cpu-moe` + `--moe-cache-mib` / `off`）、およびストレージ種別自動判定による並列チャンク RAM スワップ（NVMe/SATA 8 並列・HDD/USB 1 並列、LRU ファイルハンドル常駐）を実装（実測ベンチマークは `docs/reports/moe_and_ram_swap_report.md`）。
+  - MoE モデル向け VRAM キャッシュ最適化（`auto` = `--moe-cache-fit` / `manual` = `--cpu-moe` + `--moe-cache-mib` / `off`）、およびストレージ種別自動判定による並列チャンク RAM スワップ（NVMe/SATA 8 並列・HDD/USB 1 並列、LRU ファイルハンドル常駐）を実装（実測ベンチマークは `docs/benchmarks/moe_and_ram_swap.md`）。
   - `llama-server` の `stderr` / `stdout` 実測（`CUDA0 model/KV/RS/compute` および `--moe-cache-mib`、`CUDA_Host` / `CPU_*` は除外）と `nvidia-smi` プロセス別実測をハイブリッド統合し、VRAM 3 色内訳（モデル重み・KV 実測・その他）および RAM オフロード量を正確に可視化。
   - GGUF ヘッダ高速走査による事前自動検出（量子化・MoE・`tokenizer.chat_template` 思考対応・最大コンテキスト長 `*.context_length`・既知非互換 `qwen35.rope.dimension_sections` 検出）および実行時エラーからの対応外モデル自動記録に対応。
   - 既定コンテキスト長（`default_num_ctx`）＋入力長に応じた段階バケット自動拡張（縮小再起動なし・モデル最大長自動クランプ）、CPU スレッド数（`-t`）設定、および共有フォルダへの GGUF ファイル直接登録（`/api/models/import_gguf`、任意の `ollama create` 同時登録対応）を実装。
@@ -131,4 +131,4 @@
 ### 5.2 帰属表示・UI 保守性・配布パッケージ化（完了）
 - **`THIRD_PARTY_NOTICES.txt` 自動生成**: `scripts/generate_third_party_notices.py` により全 87 依存クレート（100% パーミッシブ系）の自動監査と帰属表示収集を実現。
 - **内蔵 Web UI の内部整理**: `web/src/` 配下の 8 モジュール（HTML テンプレート / CSS / JS 6 分割）へ SHA-256 無劣化分割し、`build.rs`（純 `std`）でビルド時に単一 HTML へ自動結合。
-- **パッケージ化・ドキュメント**: ネイティブ Rust GUI タスクトレイランチャー（`tsukigasa-llm-supervisor-tray.exe`）、外部 npm 依存ゼロの `.vsix` 拡張機能（`scripts/build_vsix.py`）、Inno Setup インストーラー定義（`installer/setup.iss`）、一括リリース生成スクリプト（`scripts/package_release.py`）、および公開用 `README.md` を整備。
+- **パッケージ化・ドキュメント**: ネイティブ Rust GUI タスクトレイランチャー（`tsukigasa-llm-supervisor-tray.exe`）、`.vsix` 拡張機能（後日公開予定・未同梱）、Inno Setup インストーラー定義（`installer/setup.iss`）、一括リリース生成スクリプト（`scripts/package_release.py`）、および公開用 `README.md` を整備。

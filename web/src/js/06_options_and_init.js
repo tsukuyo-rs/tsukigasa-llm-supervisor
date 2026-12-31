@@ -355,8 +355,15 @@
           if ($("opt-enable-ram-swap")) $("opt-enable-ram-swap").checked = !!rl.enable_ram_swap;
           if ($("opt-max-loaded-mode")) $("opt-max-loaded-mode").value = rl.max_loaded_models != null ? "fixed" : "auto";
           if ($("opt-max-loaded-count") && rl.max_loaded_models != null) $("opt-max-loaded-count").value = String(rl.max_loaded_models);
-          if ($("opt-ram-budget-mode")) $("opt-ram-budget-mode").value = rl.ram_swap_budget_gb != null ? "fixed" : "auto";
+          const ramModeVal = rl.ram_swap_budget_mode || (rl.ram_swap_budget_gb != null ? "fixed" : "auto");
+          if ($("opt-ram-budget-mode")) $("opt-ram-budget-mode").value = ramModeVal;
+          if ($("opt-ram-budget-offset-gb") && rl.ram_swap_budget_offset_gb != null) $("opt-ram-budget-offset-gb").value = String(rl.ram_swap_budget_offset_gb);
           if ($("opt-ram-budget-gb") && rl.ram_swap_budget_gb != null) $("opt-ram-budget-gb").value = String(rl.ram_swap_budget_gb);
+          if ($("opt-ram-budget-effective")) {
+            $("opt-ram-budget-effective").textContent = rl.ram_swap_effective_budget_gb != null
+              ? `実効上限: ${rl.ram_swap_effective_budget_gb} GiB`
+              : "";
+          }
           if ($("opt-council-ram-warmup")) $("opt-council-ram-warmup").checked = rl.council_ram_warmup !== false;
           if (Array.isArray(out.backend_quant_catalog)) state.backendQuantCatalog = out.backend_quant_catalog;
           if (out.backend_quant_settings && typeof out.backend_quant_settings === "object") {
@@ -737,11 +744,13 @@
         const mode = $("opt-max-loaded-mode")?.value || "auto";
         const countWrap = $("opt-max-loaded-count-wrap");
         const ramMode = $("opt-ram-budget-mode")?.value || "auto";
+        const ramOffsetWrap = $("opt-ram-budget-offset-wrap");
         const ramGbWrap = $("opt-ram-budget-gb-wrap");
         if (multiDetail) multiDetail.style.display = allowMulti ? "inline-flex" : "none";
         if (countWrap) countWrap.style.display = (allowMulti && mode === "fixed") ? "" : "none";
         if (ramRow) ramRow.style.display = isLlama ? "" : "none";
         if (ramDetail) ramDetail.style.display = (isLlama && enableRamSwap) ? "inline-flex" : "none";
+        if (ramOffsetWrap) ramOffsetWrap.style.display = (isLlama && enableRamSwap && ramMode === "auto_offset") ? "" : "none";
         if (ramGbWrap) ramGbWrap.style.display = (isLlama && enableRamSwap && ramMode === "fixed") ? "" : "none";
         renderBackendQuantControls(activeBackend);
       }
@@ -882,6 +891,7 @@
           payload.backend_quant_settings = quantPayload;
         }
         if (mode === "fixed") payload.max_loaded_models = Number($("opt-max-loaded-count").value);
+        if (ramMode === "auto_offset") payload.ram_swap_budget_offset_gb = Number($("opt-ram-budget-offset-gb")?.value || 0);
         if (ramMode === "fixed") payload.ram_swap_budget_gb = Number($("opt-ram-budget-gb").value);
         try {
           const out = await apiFetch("/api/options", {
@@ -889,6 +899,9 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload),
           });
+          if ($("opt-ram-budget-effective") && out.resource_load?.ram_swap_effective_budget_gb != null) {
+            $("opt-ram-budget-effective").textContent = `実効上限: ${out.resource_load.ram_swap_effective_budget_gb} GiB`;
+          }
           if (out.backend_quant_settings && typeof out.backend_quant_settings === "object") {
             state.backendQuantSettings = out.backend_quant_settings;
           }
@@ -953,6 +966,8 @@
       $("opt-council-ram-warmup")?.addEventListener("change", saveVramLoadOptions);
       $("opt-max-loaded-count")?.addEventListener("change", saveVramLoadOptions);
       $("opt-max-loaded-count")?.addEventListener("input", () => debounceAutoSave("vram-load", saveVramLoadOptions));
+      $("opt-ram-budget-offset-gb")?.addEventListener("change", saveVramLoadOptions);
+      $("opt-ram-budget-offset-gb")?.addEventListener("input", () => debounceAutoSave("vram-load", saveVramLoadOptions));
       $("opt-ram-budget-gb")?.addEventListener("change", saveVramLoadOptions);
       $("opt-ram-budget-gb")?.addEventListener("input", () => debounceAutoSave("vram-load", saveVramLoadOptions));
 

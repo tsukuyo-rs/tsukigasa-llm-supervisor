@@ -201,6 +201,17 @@ async fn main() -> SupervisorResult<()> {
             kv_cache_v: init_kv_v,
             models_max: init_models_max,
             enable_ram_swap: persisted.enable_ram_swap.unwrap_or(false),
+            ram_swap_budget_mode: persisted
+                .ram_swap_budget_mode
+                .clone()
+                .unwrap_or_else(|| {
+                    if persisted.ram_swap_budget_gb.is_some() {
+                        "fixed".to_string()
+                    } else {
+                        "auto".to_string()
+                    }
+                }),
+            ram_swap_budget_offset_gb: persisted.ram_swap_budget_offset_gb.unwrap_or(0),
             ram_swap_budget_bytes: persisted
                 .ram_swap_budget_gb
                 .map(|gb| gb.saturating_mul(1024 * 1024 * 1024)),
@@ -314,7 +325,22 @@ async fn main() -> SupervisorResult<()> {
             Some("fixed") => Some(persisted.max_loaded_models),
             _ => persisted.max_loaded_models.map(Some),
         };
-        let ram_budget_opt = persisted.ram_swap_budget_gb.map(Some);
+        let ram_budget_mode_opt = match persisted.ram_swap_budget_mode.as_deref() {
+            Some("auto") => Some(crate::service::resource_manager::RamSwapBudgetMode::Auto),
+            Some("auto_offset") => {
+                Some(crate::service::resource_manager::RamSwapBudgetMode::AutoOffset)
+            }
+            Some("fixed") => Some(crate::service::resource_manager::RamSwapBudgetMode::Fixed),
+            _ if persisted.ram_swap_budget_gb.is_some() => {
+                Some(crate::service::resource_manager::RamSwapBudgetMode::Fixed)
+            }
+            _ => None,
+        };
+        let ram_budget_opt = match ram_budget_mode_opt {
+            Some(crate::service::resource_manager::RamSwapBudgetMode::Auto)
+            | Some(crate::service::resource_manager::RamSwapBudgetMode::AutoOffset) => Some(None),
+            _ => persisted.ram_swap_budget_gb.map(Some),
+        };
         if let Err(e) = resource_manager
             .set_load_options(
                 strategy_opt,
@@ -327,6 +353,14 @@ async fn main() -> SupervisorResult<()> {
             .await
         {
             eprintln!("[WARN] 永続化された VRAM/RAM ロード戦略の復元をスキップしました: {e}");
+        }
+        if ram_budget_mode_opt.is_some() || persisted.ram_swap_budget_offset_gb.is_some() {
+            if let Err(e) = resource_manager
+                .set_ram_swap_budget_mode(ram_budget_mode_opt, persisted.ram_swap_budget_offset_gb)
+                .await
+            {
+                eprintln!("[WARN] 永続化された RAM スワップ予算モードの復元をスキップしました: {e}");
+            }
         }
         if let Err(e) = resource_manager.set_ctx_options(
             persisted.default_num_ctx,

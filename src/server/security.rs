@@ -34,13 +34,9 @@ pub fn validate_origin_header(
     };
 
     let origin = origin_val.to_str().map_err(|_| StatusCode::FORBIDDEN)?;
-    let is_allowed = allowed_origins.iter().any(|prefix| {
-        if let Some(rest) = origin.strip_prefix(prefix) {
-            rest.is_empty() || rest.starts_with(':')
-        } else {
-            false
-        }
-    }) || origin.starts_with("vscode-webview://");
+    let is_allowed = allowed_origins
+        .iter()
+        .any(|allowed| origin.eq_ignore_ascii_case(allowed));
 
     if is_allowed {
         Ok(())
@@ -75,18 +71,35 @@ mod tests {
 
     #[test]
     fn originなしは許可され不正な_originは403になること() {
-        let allowed = vec!["http://localhost".to_string(), "http://127.0.0.1".to_string()];
+        let allowed = vec![
+            "http://localhost:18081".to_string(),
+            "http://127.0.0.1:18081".to_string(),
+        ];
 
         let no_origin = HeaderMap::new();
         assert!(validate_origin_header(&no_origin, &allowed).is_ok());
 
         let mut exact_origin = HeaderMap::new();
-        exact_origin.insert("origin", HeaderValue::from_static("http://localhost"));
+        exact_origin.insert("origin", HeaderValue::from_static("http://127.0.0.1:18081"));
         assert!(validate_origin_header(&exact_origin, &allowed).is_ok());
 
-        let mut ok_origin = HeaderMap::new();
-        ok_origin.insert("origin", HeaderValue::from_static("http://localhost:3000"));
-        assert!(validate_origin_header(&ok_origin, &allowed).is_ok());
+        let mut ok_localhost = HeaderMap::new();
+        ok_localhost.insert("origin", HeaderValue::from_static("http://localhost:18081"));
+        assert!(validate_origin_header(&ok_localhost, &allowed).is_ok());
+
+        let mut other_port = HeaderMap::new();
+        other_port.insert("origin", HeaderValue::from_static("http://localhost:3000"));
+        assert_eq!(
+            validate_origin_header(&other_port, &allowed),
+            Err(StatusCode::FORBIDDEN)
+        );
+
+        let mut webview_origin = HeaderMap::new();
+        webview_origin.insert("origin", HeaderValue::from_static("vscode-webview://abc123"));
+        assert_eq!(
+            validate_origin_header(&webview_origin, &allowed),
+            Err(StatusCode::FORBIDDEN)
+        );
 
         let mut bad_origin = HeaderMap::new();
         bad_origin.insert("origin", HeaderValue::from_static("https://evil.example.com"));
