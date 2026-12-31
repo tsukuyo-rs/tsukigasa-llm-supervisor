@@ -1,5 +1,10 @@
 # Tsukigasa LLM Supervisor（月暈）
 
+[![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?logo=windows)](README.md)
+[![Rust: 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange?logo=rust)](Cargo.toml)
+[![MCP: 2025-03-26](https://img.shields.io/badge/MCP-2025--03--26-purple)](README.md)
+[![License: Source-Available](https://img.shields.io/badge/License-Source--Available%20(Personal%20Use)-red)](LICENSE)
+
 [日本語](#日本語) | [English](#english)
 
 <a id="日本語"></a>
