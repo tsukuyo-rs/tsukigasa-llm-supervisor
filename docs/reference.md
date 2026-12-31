@@ -69,7 +69,7 @@ flowchart LR
 | `src/service/runner.rs` | Service | 推論実行・会話履歴組み立て・`resolve_target_num_ctx()`（段階バケット自動拡張・縮小再起動防止・モデル最大長クランプ）・出力上限・Auto-Continue |
 | `src/server/mod.rs` | Server | サーバモジュール公開 |
 | `src/server/security.rs` | Server | ローカル `Host` / `Origin` 検証（DNS Rebinding / CSRF 対策） |
-| `src/server/ui_ws.rs` | Server | 内蔵 Web UI 配信（`include_str!("../../web/index.html")`）・全 HTTP REST API・WebSocket `/ws` |
+| `src/server/ui_ws.rs` | Server | 内蔵 Web UI 配信（`include_str!("../../web/src/index.template.html")`）・全 HTTP REST API・WebSocket `/ws` |
 | `src/server/virtual_mcp.rs` | Server | 仮想 MCP 窓口（Streamable HTTP `POST /mcp`、`submit_job` / `get_job_status` / `cancel_job` / `list_models`） |
 | `src/bridge/mod.rs` | Bridge | 独立 `stdio-to-HTTP` ブリッジ（`stdio` 専用 MCP クライアント互換用） |
 

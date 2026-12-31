@@ -32,7 +32,7 @@
 ## 主な特徴
 
 - **非プリエンプティブ調停（Arbiter）**: 実行中の推論を中断せず、UI 優先・同一モデル優先・ヒステリシス・エイジング・飢餓救済によりモデル切替回数を最小化。
-- **Windows 標準 3 バックエンド（単一選択）**: `Ollama` / `llama.cpp`（`llama-server` 自動管理） / `LM Studio` を登録・切替可能。
+- **Windows 標準 3 バックエンド（単一選択）**: `Ollama` / `llama.cpp`（`llama-server` 自動管理） / `LM Studio`（実験的対応・実機未検証）を登録・切替可能。
 - **`llama.cpp` 最適化管理**: Router 常駐による無再起動モデル切替、MoE VRAM キャッシュ最適化、ストレージ種別に応じた並列チャンク RAM スワップ、実測ログ＋`nvidia-smi` による VRAM 3 色分離、モデル最大コンテキスト長自動検出＆段階バケット自動拡張（縮小再起動なし）、GGUF 非互換モデルの事前検出、共有フォルダへの GGUF 直接登録。
 - **複数モデル「議会（Council）」**: 役割付きマルチモデル議論・ローリング自動要約・構造化投票・議長統合再投票。
 - **内蔵 Web UI**: 240° 円弧ゲージ、VRAM/RAM 分離バー（オフロード・キャッシュ統合表示）、`SSD ⇄ RAM ⇄ VRAM` フロー図、ワンクリックモデル解放モード。
@@ -42,7 +42,7 @@
 ## 動作環境
 
 - **OS**: Windows 10 / Windows 11 (x64)
-- **対応 LLM バックエンド**（いずれか 1 つ以上）: [Ollama](https://ollama.com/) / [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-server.exe`) / [LM Studio](https://lmstudio.ai/)
+- **対応 LLM バックエンド**（いずれか 1 つ以上）: [Ollama](https://ollama.com/) / [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-server.exe`) / [LM Studio](https://lmstudio.ai/)（実験的対応・実機未検証）
 - **GPU（任意）**: NVIDIA GPU（`nvidia-smi` により VRAM 総量・空きを実測取得）
 
 ---
@@ -154,7 +154,7 @@ It consists of two lightweight executables — the core server (`tsukigasa-llm-s
 ## Key Features
 
 - **Non-Preemptive Arbiter**: Never aborts running inference; minimizes model swaps via UI priority, same-model affinity, hysteresis, aging, and starvation rescue.
-- **3 Standard Windows Backends (Single Active)**: `Ollama` / `llama.cpp` (managed `llama-server`) / `LM Studio`.
+- **3 Standard Windows Backends (Single Active)**: `Ollama` / `llama.cpp` (managed `llama-server`) / `LM Studio` (experimental; not yet verified on a live instance).
 - **`llama.cpp` Optimization**: Zero-restart model switching via Router mode, MoE VRAM cache optimization, parallel chunked RAM swap, hybrid VRAM accounting (`stderr` + `nvidia-smi`), model max-context detection & bucketed auto-expansion (no shrink-restarts), pre-load GGUF incompatibility detection, and direct GGUF import.
 - **Multi-Model Council**: Role-assigned multi-model discussion, rolling summarization, structured voting, and chair-synthesized revote.
 - **Embedded Web UI**: 240° arc gauges, VRAM/RAM stacked breakdown bar (offload & cache unified), `SSD ⇄ RAM ⇄ VRAM` flow view, and one-click model unload modes.
