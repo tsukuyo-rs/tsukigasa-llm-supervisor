@@ -61,6 +61,7 @@
 ### 1. タスクトレイ常駐ランチャー（推奨）
 - **`tsukigasa-llm-supervisor-tray.exe`** をダブルクリックして常駐起動します。
 - 右クリックメニューから「監視ダッシュボードを開く」「モデルを完全解放 (VRAM+RAM)」「再起動」「Windows 起動時に自動起動」「安全終了」を操作できます。
+- ※ トレイランチャーは既定ポート `18081` 固定で監視します。環境変数 `SUPERVISOR_UI_PORT` でポートを変更する場合は、`tsukigasa-llm-supervisor.exe` を直接起動してください。
 
 ### 2. ターミナルから直接起動（ログ確認用）
 ```powershell
@@ -178,7 +179,7 @@ It consists of two lightweight executables — the core server (`tsukigasa-llm-s
 ## Security Scope
 
 - **Loopback-Only Binding**: All HTTP, WebSocket, and MCP listeners bind strictly to `127.0.0.1`.
-- **`Host` / `Origin` Validation**: Both ports (`18080` and `18081`) validate `Host` and `Origin` headers (exact host match or port suffix only) and reject mismatches with `403 Forbidden`.
+- **`Host` / `Origin` Validation**: Both ports (`18080` and `18081`) validate `Host` and `Origin` headers (exact match against the active UI port `http://localhost:<ui_port>` / `http://127.0.0.1:<ui_port>`) and reject mismatches with `403 Forbidden`. Note: the tray launcher (`tsukigasa-llm-supervisor-tray.exe`) monitors default port `18081` only; launch `tsukigasa-llm-supervisor.exe` directly when overriding `SUPERVISOR_UI_PORT`.
 - **Port Separation**: Administrative and destructive operations (model unload, option changes, GGUF import, shutdown) are restricted to `18081` (UI) only. Port `18080` (MCP) only permits job state changes via `submit_job` / `cancel_job`.
 - **Accepted Risk**: Designed for single-user personal machines without local auth tokens. Other local processes or users on the same PC are outside the protection boundary.
 

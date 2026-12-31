@@ -324,15 +324,15 @@ src/
 
 ## 7. 配布・運用形式
 
-本システムは **「スーパーバイザー本体（内蔵 Web UI を含む単一バイナリ）」** を中核とし、Phase 8 にて **「拡張機能 UI（`.vsix`）」** および **「OS 常駐ランチャー（`.exe` / トレイ等）」** へ展開する構成で配布する。
+本システムは **「スーパーバイザー本体（内蔵 Web UI を含む単一バイナリ）」** を中核とし、Phase 8 にて **「OS 常駐ランチャー（`.exe` / トレイ等）」** へ展開する構成で配布する（※ 拡張機能 UI `.vsix` は後日公開予定・初回公開には未同梱）。
 
 - **スーパーバイザー本体（Rust 単一実行バイナリ＋内蔵 Web UI）**
   - OS ごとの単一実行バイナリ（Windows `.exe` / Linux・macOS バイナリ、必要に応じてインストーラやサービス登録スクリプトを付属）として配布する。
   - OS のバックグラウンド常駐デーモン／サービスとして動作し、IDE を閉じている間も外部エージェントから仮想MCP（推論ジョブ窓口）を利用できる。
   - 外部依存ゼロの監視・チャット・議会 Web UI（HTML / CSS / JS）をバイナリに内蔵し、`http://127.0.0.1:18081/` からブラウザへ直接配信する。
   - 仮想 MCP の推論窓口および `stdio-to-HTTP` ブリッジはバイナリに内蔵されており、追加ランタイムの事前インストールは不要。
-- **拡張機能 UI（`.vsix` パッケージ）および常駐ランチャー（Phase 8 で仕上げ）**
-  - VS Code / Cursor / Antigravity 等向けの拡張機能（`.vsix`）および OS タスクトレイ常駐ランチャーとして配布する。
+- **常駐ランチャーおよび拡張機能 UI（`.vsix` は後日公開予定）**
+  - OS タスクトレイ常駐ランチャー（`tsukigasa-llm-supervisor-tray.exe`）として配布する。VS Code / Cursor / Antigravity 等向けの拡張機能（`.vsix`）は UI・専用 README 整備後に公開予定（初回公開には未同梱）。
   - 共通 Web UI / HTTP+WS API をラップして監視画面・深度付きチャット・議会 UI を提供し、未起動時は設定されたバイナリパスから自動起動できる補助機能を備える。
 
 ---
@@ -352,8 +352,8 @@ src/
 | **Phase 4** | 完了 | **Capability・深度制御の高度化**: マルチバックエンド差異の吸収、`list_models` の Capability Registry 連携、**内蔵 Web UI** への深度付きチャット画面追加 | バックエンド差異の吸収 |
 | **Phase 5** | 完了 | **議会（Council）機能・UI/観測性拡充**: 親子ジョブ、構造化投票、合意状態管理、思考自動検出、表示名手動設定、トランスクリプト＆プライバシー保護、複数ロード済みモデル調停、キュー FLIP アニメーション | 複数モデル協調と運用観測性 |
 | **Phase 6a** | 完了 | **調停公平性・飢餓管理オプション・配下 MCP 廃止**: 調停改善（UI 優先・エージェント上限 900・ヒステリシス・飢餓救済＆猶予カウント厳密化・仮想時計 2 観点テスト・UI オプション化）、配下 MCP・ツール実行ループの完全削除（直前に Git タグ `archive/pre-sub-mcp-removal` 付与）。※ローカル認証は将来拡張へ延期 | 調停の公平性と責務純化 |
-| **Phase 6b** | 完了 | **ログ・ジョブ・UI 堅牢化と異常系 E2E**: ログ所有者限定権限＆1世代ローテーション＆CSV 数式対策、ジョブ実行時間・出力上限（UI オプション対応）、内蔵 UI XSS 監査、冪等キー（`idempotency_key`）、期限切れ ID（`410 expired`）と不存在 ID（`404 not_found`）の区別、`num_ctx` 縮小後入力超過エラー・LRU 退避候補選定、異常系 E2E（`scripts/verify_phase6b.py`（開発用・未同梱）） | 障害耐性と日常運用の安全性 |
-| **Phase 7** | 完了 | **Windows マルチバックエンド拡充・`llama.cpp` 管理強化 & 設定永続化**: `Ollama` / `llama.cpp` (`llama-server`) / `LM Studio` の複数登録と単一選択（`active_backend`）、`llama.cpp` Router 常駐管理・MoE VRAM キャッシュ最適化・並列チャンク RAM スワップ・VRAM 実測ハイブリッド（`stderr`/`stdout`＋`nvidia-smi`、`CUDA_Host` 除外）・GGUF 事前検出（思考・最大コンテキスト長・非互換）・段階バケット自動拡張・`-t` スレッド数・GGUF 登録・ワンクリック解放モード・240° ゲージ、Ollama→共有フォルダのハードリンク同期、手動設定の所有者限定 JSON 永続化（`scripts/verify_phase7.py`（開発用・未同梱） / `docs/benchmarks/moe_and_ram_swap.md`） | Windows 環境での実用性・高速化・再起動耐性 |
+| **Phase 6b** | 完了 | **ログ・ジョブ・UI 堅牢化と異常系 E2E**: ログ所有者限定権限＆1世代ローテーション＆CSV 数式対策、ジョブ実行時間・出力上限（UI オプション対応）、内蔵 UI XSS 監査、冪等キー（`idempotency_key`）、期限切れ ID（`410 expired`）と不存在 ID（`404 not_found`）の区別、`num_ctx` 縮小後入力超過エラー・LRU 退避候補選定、異常系 E2E（開発用検証スクリプト、未同梱） | 障害耐性と日常運用の安全性 |
+| **Phase 7** | 完了 | **Windows マルチバックエンド拡充・`llama.cpp` 管理強化 & 設定永続化**: `Ollama` / `llama.cpp` (`llama-server`) / `LM Studio` の複数登録と単一選択（`active_backend`）、`llama.cpp` Router 常駐管理・MoE VRAM キャッシュ最適化・並列チャンク RAM スワップ・VRAM 実測ハイブリッド（`stderr`/`stdout`＋`nvidia-smi`、`CUDA_Host` 除外）・GGUF 事前検出（思考・最大コンテキスト長・非互換）・段階バケット自動拡張・`-t` スレッド数・GGUF 登録・ワンクリック解放モード・240° ゲージ、Ollama→共有フォルダのハードリンク同期、手動設定の所有者限定 JSON 永続化（開発用回帰検証スクリプトは未同梱 / [moe_and_ram_swap.md](benchmarks/moe_and_ram_swap.md)） | Windows 環境での実用性・高速化・再起動耐性 |
 | **Phase 8** | 完了 | **ライセンス仕上げ・公開準備・配布パッケージ化**: `LICENSE` v1.0 確定（個人所有環境での私的利用限定・勤務先 PC 私用禁止・法人書面契約必須・Anthropic/Claude 除外・GitHub 規約整合）、`THIRD_PARTY_NOTICES.txt` 自動監査・生成（全 87 クレート）、UI ソース分割（`web/src/`）＆`build.rs` 単一 HTML 自動結合、ネイティブ Rust タスクトレイ `.exe`・`.vsix` 拡張機能（後日公開予定）・Inno Setup 定義・`package_release.py`・`README.md` 整備 | 公開品質・配布対応 |
 
 ### Phase 0（最小縦割りプロトタイプ）の完了条件

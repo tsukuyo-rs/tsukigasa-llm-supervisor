@@ -267,10 +267,7 @@ impl Default for SupervisorConfig {
             council_turn_timeout_secs: 120,
             default_model: "qwen2.5-coder:7b".to_string(),
             default_num_ctx: 8192,
-            allowed_origins: vec![
-                "http://localhost:18081".to_string(),
-                "http://127.0.0.1:18081".to_string(),
-            ],
+            allowed_origins: Self::default_allowed_origins_for_port(18081),
             event_channel_capacity: 1024,
             journal_path: PathBuf::from("data/jobs/journal.jsonl"),
             record_transcript: false,
@@ -578,7 +575,17 @@ impl SupervisorConfig {
             ));
         }
 
+        cfg.allowed_origins = Self::default_allowed_origins_for_port(cfg.ui_port);
+
         Ok(cfg)
+    }
+
+    /// UI ポートに対応する既定の許可 Origin リストを生成する
+    fn default_allowed_origins_for_port(port: u16) -> Vec<String> {
+        vec![
+            format!("http://localhost:{port}"),
+            format!("http://127.0.0.1:{port}"),
+        ]
     }
 
     /// 指定モデルの `default_num_ctx` を取得する（未登録時は `self.default_num_ctx`）
@@ -604,5 +611,17 @@ mod tests {
         assert_eq!(cfg.num_ctx_for_model("ollama:qwen3.5:4b"), 8192);
         cfg.default_num_ctx = 16384;
         assert_eq!(cfg.num_ctx_for_model("ollama:qwen3.5:4b"), 16384);
+    }
+
+    #[test]
+    fn uiポートに応じた許可originが生成されること() {
+        assert_eq!(
+            SupervisorConfig::default_allowed_origins_for_port(18081),
+            vec!["http://localhost:18081", "http://127.0.0.1:18081"]
+        );
+        assert_eq!(
+            SupervisorConfig::default_allowed_origins_for_port(19081),
+            vec!["http://localhost:19081", "http://127.0.0.1:19081"]
+        );
     }
 }

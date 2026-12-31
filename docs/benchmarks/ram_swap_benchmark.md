@@ -150,8 +150,8 @@ RTX 2070 SUPER（PCIe 3.0 x16・空き VRAM 7,131 MiB）上での 5 回中央値
 
 | ユースケース | 推奨設定 | 実測ベースの期待効果 |
 | :--- | :--- | :--- |
-| **7B〜9B ペアの頻繁な切替・議会** | `enable_ram_swap = true`<br>`allow_multi_model_load = false`<br>`ram_swap_budget_gb = null`（既定 16 GiB） | 初回プリウォーム 3.5〜4.2 秒（1.26〜1.28 GiB/s）、再切替 **1.45〜1.46 GiB/s（3.0〜3.6 秒）**、議会 4 ターン **26.3 秒** |
-| **20 GiB 級 35B-A3B ペアの交互運用** | プリウォームスキップ（既定 16 GiB のまま）<br>`moe-cache-fit = true` | 二重 I/O を回避し、**実効 0.65〜0.69 GiB/s（28.4〜31.2 秒）**・生成 **38.2〜39.0 tok/s** で安定切替 |
+| **7B〜9B ペアの頻繁な切替・議会** | `enable_ram_swap = true`<br>`allow_multi_model_load = false`<br>`ram_swap_budget_mode = "auto"`（または `"fixed"`, `16` GiB） | 初回プリウォーム 3.5〜4.2 秒（1.26〜1.28 GiB/s）、再切替 **1.45〜1.46 GiB/s（3.0〜3.6 秒）**、議会 4 ターン **26.3 秒** |
+| **20 GiB 級 35B-A3B ペアの交互運用** | `ram_swap_budget_mode = "fixed"`・`ram_swap_budget_gb = 16`（プリウォームスキップ）<br>`moe-cache-fit = true` | 二重 I/O を回避し、**実効 0.65〜0.69 GiB/s（28.4〜31.2 秒）**・生成 **38.2〜39.0 tok/s** で安定切替（※ `auto` は `(ram_free + ram_cached) - max(8 GiB, total × 20%)` で算出するため、64 GB RAM 環境で空きが大きいとプリウォームが走る点に注意） |
 | **小型ペア（合計 6 GB 以下）の同時運用** | `allow_multi_model_load = true` | 2 モデル同時 VRAM 常駐により切替 0 秒 |
 
 ---
