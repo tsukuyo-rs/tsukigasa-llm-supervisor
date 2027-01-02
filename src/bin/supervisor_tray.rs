@@ -11,7 +11,18 @@ fn main() {
 }
 
 #[cfg(windows)]
+#[path = "../win_notify.rs"]
+mod win_notify_shared;
+
+#[cfg(windows)]
 mod win_tray {
+    use super::win_notify_shared::imp::{
+        copy_wide_truncated, parse_alerts_response, show_tray_balloon, to_wide,
+        Shell_NotifyIconW, Hicon, Hinstance, Hmenu, Hwnd, Msg, NotifyIconDataW, Point,
+        WndClassW, IDI_APPLICATION, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
+        TRAY_MUTEX_NAME, WM_ALERT_NOTIFY, WM_DESTROY, WM_TRAYICON,
+    };
+    use std::collections::VecDeque;
     use std::ffi::c_void;
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpStream};
@@ -19,6 +30,7 @@ mod win_tray {
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command};
     use std::ptr;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, OnceLock};
     use std::time::Duration;
 
@@ -26,20 +38,10 @@ mod win_tray {
     const UI_PORT: u16 = 18081;
     const UI_URL: &str = "http://127.0.0.1:18081/";
 
-    const WM_DESTROY: u32 = 0x0002;
     const WM_COMMAND: u32 = 0x0111;
-    const WM_USER: u32 = 0x0400;
-    const WM_TRAYICON: u32 = WM_USER + 1;
     const WM_LBUTTONDBLCLK: u32 = 0x0203;
     const WM_RBUTTONUP: u32 = 0x0205;
 
-    const NIF_MESSAGE: u32 = 0x0000_0001;
-    const NIF_ICON: u32 = 0x0000_0002;
-    const NIF_TIP: u32 = 0x0000_0004;
-    const NIM_ADD: u32 = 0x0000_0000;
-    const NIM_DELETE: u32 = 0x0000_0002;
-
-    const IDI_APPLICATION: usize = 32512;
     const MF_STRING: u32 = 0x0000_0000;
     const MF_SEPARATOR: u32 = 0x0000_0800;
     const MF_CHECKED: u32 = 0x0000_0008;
@@ -52,6 +54,7 @@ mod win_tray {
     const IDM_RESTART: usize = 1003;
     const IDM_AUTOSTART: usize = 1004;
     const IDM_EXIT: usize = 1005;
+    const IDM_TOGGLE_NOTIFY: usize = 1006;
 
     const SW_SHOWNORMAL: i32 = 1;
     const ERROR_ALREADY_EXISTS: u32 = 183;
@@ -65,62 +68,7 @@ mod win_tray {
     const MB_OK: u32 = 0x0000_0000;
     const MB_ICONERROR: u32 = 0x0000_0010;
 
-    type Hwnd = *mut c_void;
-    type Hinstance = *mut c_void;
-    type Hicon = *mut c_void;
-    type Hmenu = *mut c_void;
-    type Handle = *mut c_void;
     type Hkey = isize;
-
-    #[repr(C)]
-    struct Point {
-        x: i32,
-        y: i32,
-    }
-
-    #[repr(C)]
-    struct Msg {
-        hwnd: Hwnd,
-        message: u32,
-        w_param: usize,
-        l_param: isize,
-        time: u32,
-        pt: Point,
-        l_private: u32,
-    }
-
-    #[repr(C)]
-    struct WndClassW {
-        style: u32,
-        lpfn_wnd_proc: unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize,
-        cb_cls_extra: i32,
-        cb_wnd_extra: i32,
-        h_instance: Hinstance,
-        h_icon: Hicon,
-        h_cursor: *mut c_void,
-        hbr_background: *mut c_void,
-        lpsz_menu_name: *const u16,
-        lpsz_class_name: *const u16,
-    }
-
-    #[repr(C)]
-    struct NotifyIconDataW {
-        cb_size: u32,
-        h_wnd: Hwnd,
-        u_id: u32,
-        u_flags: u32,
-        u_callback_message: u32,
-        h_icon: Hicon,
-        sz_tip: [u16; 128],
-        dw_state: u32,
-        dw_state_mask: u32,
-        sz_info: [u16; 256],
-        u_timeout_or_version: u32,
-        sz_info_title: [u16; 64],
-        dw_info_flags: u32,
-        guid_item: [u8; 16],
-        h_balloon_icon: Hicon,
-    }
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -129,9 +77,9 @@ mod win_tray {
             lp_mutex_attributes: *mut c_void,
             b_initial_owner: i32,
             lp_name: *const u16,
-        ) -> Handle;
+        ) -> isize;
         fn GetLastError() -> u32;
-        fn CloseHandle(h_object: Handle) -> i32;
+        fn CloseHandle(h_object: isize) -> i32;
     }
 
     #[link(name = "user32")]
@@ -154,6 +102,7 @@ mod win_tray {
         fn DefWindowProcW(hwnd: Hwnd, msg: u32, w_param: usize, l_param: isize) -> isize;
         fn DestroyWindow(hwnd: Hwnd) -> i32;
         fn PostQuitMessage(n_exit_code: i32);
+        fn PostMessageW(hwnd: Hwnd, msg: u32, w_param: usize, l_param: isize) -> i32;
         fn GetMessageW(lp_msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32) -> i32;
         fn TranslateMessage(lp_msg: *const Msg) -> i32;
         fn DispatchMessageW(lp_msg: *const Msg) -> isize;
@@ -183,7 +132,6 @@ mod win_tray {
 
     #[link(name = "shell32")]
     extern "system" {
-        fn Shell_NotifyIconW(dw_message: u32, lp_data: *mut NotifyIconDataW) -> i32;
         fn ShellExecuteW(
             hwnd: Hwnd,
             lp_operation: *const u16,
@@ -223,14 +171,84 @@ mod win_tray {
         fn RegCloseKey(h_key: Hkey) -> i32;
     }
 
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct TrayAlert {
+        is_error: bool,
+        message: String,
+    }
+
     static CHILD_PROC: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+    static NOTIFY_ENABLED: AtomicBool = AtomicBool::new(true);
+    static POLL_RUNNING: AtomicBool = AtomicBool::new(true);
+    static PENDING_ALERTS: OnceLock<Mutex<VecDeque<TrayAlert>>> = OnceLock::new();
 
     fn child_slot() -> &'static Mutex<Option<Child>> {
         CHILD_PROC.get_or_init(|| Mutex::new(None))
     }
 
-    fn to_wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
+    fn alert_queue() -> &'static Mutex<VecDeque<TrayAlert>> {
+        PENDING_ALERTS.get_or_init(|| Mutex::new(VecDeque::new()))
+    }
+
+    fn send_local_http_body(method: &str, path: &str, timeout_ms: u64) -> Option<String> {
+        let addr = SocketAddr::from(([127, 0, 0, 1], UI_PORT));
+        let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(timeout_ms)).ok()?;
+        let _ = stream.set_read_timeout(Some(Duration::from_millis(timeout_ms)));
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(timeout_ms)));
+        let req = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {UI_HOST}:{UI_PORT}\r\nOrigin: http://{UI_HOST}:{UI_PORT}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(req.as_bytes()).ok()?;
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).ok()?;
+        let text = String::from_utf8_lossy(&raw);
+        let (head, body) = text.split_once("\r\n\r\n")?;
+        if !head.contains(" 200 ") && !head.contains(" 202 ") {
+            return None;
+        }
+        Some(body.to_string())
+    }
+
+    fn spawn_alert_poller(hwnd_val: usize) {
+        std::thread::spawn(move || {
+            let mut since_seq: u64 = 0;
+            // 起動直後の過去履歴連打を防ぐため初回に最新 seq のみ同期する
+            if let Some(body) = send_local_http_body("GET", "/api/alerts?since_seq=0", 1500) {
+                let (latest, _) = parse_alerts_response(&body);
+                since_seq = latest;
+            }
+            while POLL_RUNNING.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_secs(3));
+                if !POLL_RUNNING.load(Ordering::Relaxed) {
+                    break;
+                }
+                if !NOTIFY_ENABLED.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let path = format!("/api/alerts?since_seq={since_seq}");
+                let Some(body) = send_local_http_body("GET", &path, 1500) else {
+                    continue;
+                };
+                let (latest, alerts) = parse_alerts_response(&body);
+                if latest > since_seq {
+                    since_seq = latest;
+                }
+                if alerts.is_empty() {
+                    continue;
+                }
+                if let Ok(mut q) = alert_queue().lock() {
+                    for (is_error, message) in alerts {
+                        if q.len() >= 16 {
+                            q.pop_front();
+                        }
+                        q.push_back(TrayAlert { is_error, message });
+                    }
+                }
+                unsafe {
+                    PostMessageW(hwnd_val as Hwnd, WM_ALERT_NOTIFY, 0, 0);
+                }
+            }
+        });
     }
 
     fn open_url_in_browser(url: &str) {
@@ -439,6 +457,7 @@ mod win_tray {
             let l_open = to_wide("監視ダッシュボードを開く");
             let l_unload = to_wide("モデルを完全解放 (VRAM+RAM)");
             let l_restart = to_wide("スーパーバイザーを再起動");
+            let l_notify = to_wide("異常通知を有効にする");
             let l_auto = to_wide("Windows 起動時に自動起動");
             let l_exit = to_wide("安全終了");
 
@@ -446,6 +465,12 @@ mod win_tray {
             AppendMenuW(hmenu, MF_STRING, IDM_UNLOAD_ALL, l_unload.as_ptr());
             AppendMenuW(hmenu, MF_STRING, IDM_RESTART, l_restart.as_ptr());
             AppendMenuW(hmenu, MF_SEPARATOR, 0, ptr::null());
+            let notify_flag = if NOTIFY_ENABLED.load(Ordering::Relaxed) {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING | MF_UNCHECKED
+            };
+            AppendMenuW(hmenu, notify_flag, IDM_TOGGLE_NOTIFY, l_notify.as_ptr());
             let auto_flag = if is_autostart_enabled() {
                 MF_STRING | MF_CHECKED
             } else {
@@ -487,6 +512,15 @@ mod win_tray {
                 }
                 0
             }
+            WM_ALERT_NOTIFY => {
+                let h_icon = LoadIconW(ptr::null_mut(), IDI_APPLICATION as *const u16);
+                let next = alert_queue().lock().ok().and_then(|mut q| q.pop_front());
+                if let Some(alert) = next {
+                    show_tray_balloon(hwnd, h_icon, alert.is_error, &alert.message);
+                    // 残件があれば連続通知しないよう少し間隔を空けて次回以降に流す
+                }
+                0
+            }
             WM_COMMAND => {
                 let cmd_id = w_param & 0xFFFF;
                 match cmd_id {
@@ -499,11 +533,16 @@ mod win_tray {
                         std::thread::sleep(Duration::from_millis(400));
                         let _ = start_supervisor_process();
                     }
+                    IDM_TOGGLE_NOTIFY => {
+                        let cur = NOTIFY_ENABLED.load(Ordering::Relaxed);
+                        NOTIFY_ENABLED.store(!cur, Ordering::Relaxed);
+                    }
                     IDM_AUTOSTART => {
                         let cur = is_autostart_enabled();
                         set_autostart_enabled(!cur);
                     }
                     IDM_EXIT => {
+                        POLL_RUNNING.store(false, Ordering::Relaxed);
                         stop_supervisor_process();
                         DestroyWindow(hwnd);
                     }
@@ -521,9 +560,9 @@ mod win_tray {
 
     pub fn run() {
         // 多重起動防止 Mutex
-        let mutex_name = to_wide("Local\\TsukuyomiTsukigasaLlmSupervisorTray");
+        let mutex_name = to_wide(TRAY_MUTEX_NAME);
         let h_mutex = unsafe { CreateMutexW(ptr::null_mut(), 1, mutex_name.as_ptr()) };
-        if !h_mutex.is_null() && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+        if h_mutex != 0 && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
             unsafe {
                 CloseHandle(h_mutex);
             }
@@ -532,7 +571,7 @@ mod win_tray {
         }
 
         if !start_supervisor_process() {
-            if !h_mutex.is_null() {
+            if h_mutex != 0 {
                 unsafe {
                     CloseHandle(h_mutex);
                 }
@@ -579,7 +618,7 @@ mod win_tray {
         };
         if hwnd.is_null() {
             stop_supervisor_process();
-            if !h_mutex.is_null() {
+            if h_mutex != 0 {
                 unsafe {
                     CloseHandle(h_mutex);
                 }
@@ -588,9 +627,7 @@ mod win_tray {
         }
 
         let mut tip_buf = [0u16; 128];
-        let tip_text = to_wide("Tsukigasa LLM Supervisor (ダブルクリックでUIを開く)");
-        let copy_len = tip_text.len().min(tip_buf.len());
-        tip_buf[..copy_len].copy_from_slice(&tip_text[..copy_len]);
+        copy_wide_truncated(&mut tip_buf, "Tsukigasa LLM Supervisor (ダブルクリックでUIを開く)");
 
         let mut nid = NotifyIconDataW {
             cb_size: std::mem::size_of::<NotifyIconDataW>() as u32,
@@ -613,6 +650,7 @@ mod win_tray {
         unsafe {
             Shell_NotifyIconW(NIM_ADD, &mut nid);
         }
+        spawn_alert_poller(hwnd as usize);
 
         let mut msg = Msg {
             hwnd: ptr::null_mut(),
@@ -628,8 +666,9 @@ mod win_tray {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+            POLL_RUNNING.store(false, Ordering::Relaxed);
             Shell_NotifyIconW(NIM_DELETE, &mut nid);
-            if !h_mutex.is_null() {
+            if h_mutex != 0 {
                 CloseHandle(h_mutex);
             }
         }

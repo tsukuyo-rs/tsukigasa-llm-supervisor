@@ -690,6 +690,20 @@
       </div>
 
       <div class="card">
+        <h2><span>[実験的] 低エントロピー検知・自動リトライ設定</span></h2>
+        <div class="muted">生成中・思考中の反復ループや文字エントロピー低下を検知した際の挙動を設定します。既定では警告通知＋UI 上の手動リトライボタン表示のみです。</div>
+        <div class="form-row" style="margin-top:6px;">
+          <label style="display:inline-flex;align-items:center;gap:6px;">
+            <input id="opt-exp-auto-retry" type="checkbox" />
+            <span>[実験的] 低エントロピー検知時に自動でリトライする（最大回数まで再実行）</span>
+          </label>
+          <label class="muted">最大リトライ回数:
+            <input id="opt-exp-auto-retry-max" type="number" min="1" max="3" step="1" value="1" style="width:68px;" />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
         <h2><span>レイアウト・表示幅リセット（確認ダイアログ付き）</span></h2>
         <div class="muted">マウスドラッグで調整したダッシュボード大枠・グラフの位置や高さ、テーブル列幅を個別に初期状態へ戻せます。</div>
         <div class="form-row" style="margin-top:4px;">
@@ -742,9 +756,15 @@
           <button id="btn-opt-reset-transcript" type="button" class="danger">詳細トランスクリプト (transcript.jsonl) をリセット</button>
         </div>
       </div>
+
+      <div class="card">
+        <h2><span>バージョン・ビルド情報</span></h2>
+        <div class="muted mono" id="opt-version-info">取得中...</div>
+      </div>
     </div>
   </section>
 
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
   <script>
 /* __INLINE_JS__ */
   </script>

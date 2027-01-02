@@ -350,6 +350,19 @@
           const lim = out.limits || {};
           if (lim.max_job_exec_secs != null) $("opt-max-exec-secs").value = String(lim.max_job_exec_secs);
           if (lim.max_job_output_kib != null) $("opt-max-output-kib").value = String(lim.max_job_output_kib);
+          const ro = out.retry_options || {};
+          if ($("opt-exp-auto-retry")) $("opt-exp-auto-retry").checked = !!ro.experimental_auto_retry_on_low_entropy;
+          if ($("opt-exp-auto-retry-max") && ro.experimental_auto_retry_max != null) {
+            $("opt-exp-auto-retry-max").value = String(ro.experimental_auto_retry_max);
+          }
+          const vi = out.version_info || {};
+          if ($("opt-version-info")) {
+            const ver = vi.version ? `v${vi.version}` : "unknown";
+            const prof = vi.profile || "unknown";
+            const commit = vi.git_commit || "unknown";
+            const apiV = vi.api_version != null ? `v${vi.api_version}` : "v1";
+            $("opt-version-info").textContent = `Tsukigasa LLM Supervisor ${ver} | build: ${prof} | commit: ${commit} | API: ${apiV}`;
+          }
           const rl = out.resource_load || {};
           if ($("opt-allow-multi-load")) $("opt-allow-multi-load").checked = !!rl.allow_multi_model_load;
           if ($("opt-enable-ram-swap")) $("opt-enable-ram-swap").checked = !!rl.enable_ram_swap;
@@ -937,6 +950,26 @@
         }
       }
 
+      async function saveExperimentalRetryOptions() {
+        const payload = {
+          experimental_auto_retry_on_low_entropy: !!$("opt-exp-auto-retry")?.checked,
+          experimental_auto_retry_max: Number($("opt-exp-auto-retry-max")?.value || 1),
+        };
+        try {
+          const out = await apiFetch("/api/options", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const ro = out.retry_options || {};
+          setAutoSaveStatus(true, "実験的リトライ設定");
+          appendLog("info", `実験的自動リトライ設定を自動適用しました (有効=${ro.experimental_auto_retry_on_low_entropy}, 最大=${ro.experimental_auto_retry_max}回)`);
+        } catch (e) {
+          setAutoSaveStatus(false, e.message);
+          appendLog("err", `実験的リトライ設定の適用に失敗: ${e.message}`);
+        }
+      }
+
       async function saveArbiterOptions() {
         const payload = {
           rescue_wait_ui_secs: Number($("opt-rescue-ui-secs").value),
@@ -973,6 +1006,10 @@
 
       $("opt-llama-offload-mode")?.addEventListener("change", () => { updateLlamaOffloadVisibility(); saveLlamaOptions(); });
       $("opt-llama-moe-cache-mode")?.addEventListener("change", () => { updateLlamaOffloadVisibility(); saveLlamaOptions(); });
+
+      $("opt-exp-auto-retry")?.addEventListener("change", saveExperimentalRetryOptions);
+      $("opt-exp-auto-retry-max")?.addEventListener("change", saveExperimentalRetryOptions);
+      $("opt-exp-auto-retry-max")?.addEventListener("input", () => debounceAutoSave("exp-retry", saveExperimentalRetryOptions));
 
       for (const id of ["opt-max-log-mb", "opt-max-exec-secs", "opt-max-output-kib"]) {
         $(id)?.addEventListener("change", saveLimitsOptions);

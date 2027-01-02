@@ -164,9 +164,27 @@
             if (data.event_type === "tool_call") {
               appendLog("info", `Tool Calling [${shortId(wid)}] iter=${data.tool_iteration} tool=${data.active_tool}`);
             } else if (data.event_type === "warning") {
-              appendLog("warn", `警告 [${shortId(wid)}]: ${data.warning}`);
+              const warnText = String(data.warning || "");
+              appendLog("warn", `警告 [${shortId(wid)}]: ${warnText}`);
+              const isStallErr = warnText.startsWith("stall_error_candidate:");
+              const isLowEntropy = warnText.startsWith("low_entropy_warning:");
+              showToast({
+                level: isStallErr ? "err" : "warn",
+                title: isStallErr ? "エラー候補（ハング）" : (isLowEntropy ? "警告（低エントロピー検知）" : "警告"),
+                message: warnText,
+                workingId: wid,
+                retryable: !!(wid && (isStallErr || isLowEntropy)),
+              });
             } else if (data.event_type === "failed") {
-              appendLog("err", `失敗 [${shortId(wid)}]: ${data.error}`);
+              const errText = String(data.error || "");
+              appendLog("err", `失敗 [${shortId(wid)}]: ${errText}`);
+              showToast({
+                level: "err",
+                title: "エラー（ジョブ失敗）",
+                message: errText,
+                workingId: wid,
+                retryable: !!wid,
+              });
             } else {
               appendLog("info", `ジョブ [${shortId(wid)}] -> ${data.event_type} (${data.status})`);
             }

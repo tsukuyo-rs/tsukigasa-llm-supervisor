@@ -21,6 +21,7 @@ use uuid::Uuid;
 use crate::adapter::llama_cpp::{probe_llama_cpp_paths, LlamaCppManagedAdapter};
 use crate::adapter::storage::settings::{PersistedSettings, UserSettingsStore};
 use crate::boundary::llm::LlmBackend;
+use crate::error::SupervisorError;
 use crate::server::security::{validate_host_header, validate_origin_header};
 use crate::service::arbiter::Arbiter;
 use crate::service::backend_router::BackendRouter;
@@ -62,6 +63,7 @@ async fn persist_current_settings(state: &UiWsState) {
     let log_opts = state.job_manager.get_log_options();
     let arb = state.arbiter.get_options().await;
     let lim = state.runner.get_limits().await;
+    let retry_opts = state.runner.get_retry_options().await;
     let shared_models_dir = state.shared_models_dir.read().await.clone();
     let ollama_models_dir = state.ollama_models_dir.read().await.clone();
     let llama_cfg = state.llama_cpp.get_config().await;
@@ -121,6 +123,10 @@ async fn persist_current_settings(state: &UiWsState) {
         model_kv_cache_caps,
         backend_quant_settings,
         model_quant_caps,
+        experimental_auto_retry_on_low_entropy: Some(
+            retry_opts.experimental_auto_retry_on_low_entropy,
+        ),
+        experimental_auto_retry_max: Some(retry_opts.experimental_auto_retry_max),
     };
     if let Err(e) = state.settings_store.save(&snap) {
         eprintln!("[WARN] 手動設定の永続化保存に失敗しました: {e}");
@@ -136,6 +142,8 @@ pub fn router(state: UiWsState) -> Router {
         .route("/api/jobs", get(handle_list_jobs).post(handle_submit_ui_job))
         .route("/api/jobs/:working_id", get(handle_get_job))
         .route("/api/jobs/:working_id/cancel", post(handle_cancel_job))
+        .route("/api/jobs/:working_id/retry", post(handle_retry_job))
+        .route("/api/alerts", get(handle_get_alerts))
         .route("/api/council", post(handle_convene_council))
         .route("/api/council/:working_id", get(handle_get_council))
         .route("/api/queue", get(handle_get_queue))
@@ -182,7 +190,13 @@ async fn handle_health(State(state): State<UiWsState>, headers: HeaderMap) -> Re
     if let Err(status) = validate_host_header(&headers, state.ui_port) {
         return status.into_response();
     }
-    Json(json!({ "status": "ok", "v": 1 })).into_response()
+    let version_info = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "profile": env!("SUPERVISOR_BUILD_PROFILE"),
+        "git_commit": env!("SUPERVISOR_GIT_COMMIT"),
+        "api_version": 1
+    });
+    Json(json!({ "status": "ok", "v": 1, "version_info": version_info })).into_response()
 }
 
 /// クエリ文字列に `refresh=1` / `refresh=true` / `force=1` が含まれるか判定する
@@ -454,6 +468,7 @@ async fn handle_get_options(State(state): State<UiWsState>, headers: HeaderMap) 
     let options = state.job_manager.get_log_options();
     let arbiter = state.arbiter.get_options().await;
     let limits = state.runner.get_limits().await;
+    let retry_options = state.runner.get_retry_options().await;
     let active_backend = state.backend_router.active_backend();
     let registered_backends = state.backend_router.registered_backends();
     let shared_models_dir = state.shared_models_dir.read().await.clone();
@@ -478,11 +493,19 @@ async fn handle_get_options(State(state): State<UiWsState>, headers: HeaderMap) 
     }
     let backend_quant_catalog = crate::service::capability::backend_quant_catalog();
     let backend_quant_settings = state.capability.export_backend_quant_settings();
+    let version_info = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "profile": env!("SUPERVISOR_BUILD_PROFILE"),
+        "git_commit": env!("SUPERVISOR_GIT_COMMIT"),
+        "api_version": 1
+    });
     Json(json!({
         "v": 1,
+        "version_info": version_info,
         "options": options,
         "arbiter": arbiter,
         "limits": limits,
+        "retry_options": retry_options,
         "resource_load": resource_load_json,
         "active_backend": active_backend,
         "registered_backends": registered_backends,
@@ -586,6 +609,12 @@ struct SetOptionsBody {
     /// バックエンド別・項目別の量子化設定更新（`backend -> item_key -> value`）
     #[serde(default)]
     backend_quant_settings: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
+    /// [実験的] 低エントロピー検知時に自動でリトライするか
+    #[serde(default)]
+    experimental_auto_retry_on_low_entropy: Option<bool>,
+    /// [実験的] 低エントロピー自動リトライの最大回数（1〜3）
+    #[serde(default)]
+    experimental_auto_retry_max: Option<u32>,
 }
 
 async fn handle_set_options(
@@ -642,6 +671,23 @@ async fn handle_set_options(
         .await
     {
         Ok(l) => l,
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": e.to_string() })),
+            )
+                .into_response();
+        }
+    };
+    let retry_options = match state
+        .runner
+        .set_retry_options(
+            body.experimental_auto_retry_on_low_entropy,
+            body.experimental_auto_retry_max,
+        )
+        .await
+    {
+        Ok(r) => r,
         Err(e) => {
             return (
                 StatusCode::BAD_REQUEST,
@@ -930,11 +976,19 @@ async fn handle_set_options(
     }
     let backend_quant_catalog = crate::service::capability::backend_quant_catalog();
     let backend_quant_settings = state.capability.export_backend_quant_settings();
+    let version_info = json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "profile": env!("SUPERVISOR_BUILD_PROFILE"),
+        "git_commit": env!("SUPERVISOR_GIT_COMMIT"),
+        "api_version": 1
+    });
     Json(json!({
         "v": 1,
+        "version_info": version_info,
         "options": options,
         "arbiter": arbiter,
         "limits": limits,
+        "retry_options": retry_options,
         "resource_load": resource_load_json,
         "active_backend": active_backend,
         "registered_backends": registered_backends,
@@ -2358,6 +2412,102 @@ async fn handle_get_job(
                     .into_response()
             }
         }
+    }
+}
+
+/// アラート履歴の差分取得（`GET /api/alerts?since_seq=<n>`）
+async fn handle_get_alerts(
+    State(state): State<UiWsState>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    if let Err(status) = validate_host_header(&headers, state.ui_port) {
+        return status.into_response();
+    }
+    if let Err(status) = validate_origin_header(&headers, &state.allowed_origins) {
+        return status.into_response();
+    }
+    let since_seq = uri
+        .query()
+        .and_then(|q| {
+            q.split('&').find_map(|pair| {
+                let (k, v) = pair.split_once('=')?;
+                if k == "since_seq" {
+                    v.parse::<u64>().ok()
+                } else {
+                    None
+                }
+            })
+        })
+        .unwrap_or(0);
+    let (latest_seq, alerts) = state.publisher.alerts_since(since_seq);
+    Json(json!({
+        "v": 1,
+        "latest_seq": latest_seq,
+        "alerts": alerts,
+    }))
+    .into_response()
+}
+
+/// UI 窓口からの手動リトライ要求（元ジョブの設定・プロンプトで新規ジョブを再投入）
+async fn handle_retry_job(
+    State(state): State<UiWsState>,
+    headers: HeaderMap,
+    Path(working_id): Path<String>,
+) -> Response {
+    if let Err(status) = validate_host_header(&headers, state.ui_port) {
+        return status.into_response();
+    }
+    if let Err(status) = validate_origin_header(&headers, &state.allowed_origins) {
+        return status.into_response();
+    }
+
+    let seed = match state.job_manager.prepare_retry_seed(&working_id).await {
+        Ok(s) => s,
+        Err(SupervisorError::JobNotFound(id)) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "error": format!("ジョブが見つかりません: {id}") })),
+            )
+                .into_response();
+        }
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": e.to_string() })),
+            )
+                .into_response();
+        }
+    };
+
+    let input = RunJobInput {
+        caller: seed.caller,
+        route: ConnectionRoute::Ui,
+        session_id: seed.session_id,
+        model: seed.model.clone(),
+        depth: seed.depth,
+        prompt: seed.prompt,
+        max_tokens: None,
+        num_ctx: None,
+        continue_from: None,
+        auto_continue: false,
+        history: Vec::new(),
+    };
+    match state.runner.submit_and_spawn(input).await {
+        Ok(new_id) => Json(json!({
+            "v": 1,
+            "retried_from": working_id,
+            "working_id": new_id,
+            "model": seed.model,
+            "depth": seed.depth,
+            "status": "queued",
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
     }
 }
 

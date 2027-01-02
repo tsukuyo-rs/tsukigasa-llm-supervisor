@@ -237,6 +237,27 @@ pub struct SupervisorConfig {
     /// 1 ジョブの最大出力サイズ上限（バイト、既定: 2 MiB）
     pub max_job_output_bytes: usize,
 
+    /// エントロピー低下検知のスライディングウィンドウ文字数（既定: 512）
+    pub entropy_window_chars: usize,
+
+    /// エントロピー低下検知を開始する最小サンプル文字数（既定: 256）
+    pub entropy_min_sample_chars: usize,
+
+    /// 文字レベル Shannon エントロピー警告しきい値（bits/char、既定: 1.5）
+    pub entropy_warn_threshold: f64,
+
+    /// エントロピー低下検知を評価する間隔文字数（既定: 64）
+    pub entropy_check_interval_chars: usize,
+
+    /// 短周期パターン連続反復で警告する回数しきい値（既定: 6）
+    pub entropy_repeat_warn_count: usize,
+
+    /// [実験的] 低エントロピー検知時に自動でリトライするか（既定: false）
+    pub experimental_auto_retry_on_low_entropy: bool,
+
+    /// [実験的] 低エントロピー自動リトライの最大回数（1〜3、既定: 1）
+    pub experimental_auto_retry_max: u32,
+
     /// 設定済みモデルプロファイル一覧
     pub model_profiles: Vec<ModelProfile>,
 }
@@ -306,6 +327,13 @@ impl Default for SupervisorConfig {
             max_log_file_bytes: 16 * 1024 * 1024,
             max_job_exec_secs: 600,
             max_job_output_bytes: 2 * 1024 * 1024,
+            entropy_window_chars: 512,
+            entropy_min_sample_chars: 256,
+            entropy_warn_threshold: 1.5,
+            entropy_check_interval_chars: 64,
+            entropy_repeat_warn_count: 6,
+            experimental_auto_retry_on_low_entropy: false,
+            experimental_auto_retry_max: 1,
             model_profiles: vec![
                 ModelProfile {
                     model_id: "qwen2.5-coder:7b".to_string(),

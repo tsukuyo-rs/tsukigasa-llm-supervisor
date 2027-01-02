@@ -13,7 +13,7 @@ use crate::boundary::llm::{LlmBackend, LoadedModelInfo};
 use crate::config::{ModelProfile, SupervisorConfig};
 use crate::error::SupervisorResult;
 use crate::service::backend_router::BackendRouter;
-use crate::service::event_publisher::{EventPublisher, SupervisorEvent};
+use crate::service::event_publisher::{AlertLevel, EventPublisher, SupervisorEvent};
 
 /// VRAM 容量の取得元区分
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -271,6 +271,8 @@ pub struct ResourceManager {
     default_num_ctx: Arc<std::sync::atomic::AtomicU64>,
     /// 入力ベース自動コンテキスト拡張を有効化するか（縮小再起動なし、既定 true）
     auto_ctx_expand: Arc<std::sync::atomic::AtomicBool>,
+    /// バックエンド到達不能アラートの重複抑止フラグ
+    backend_unreachable_alerted: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl ResourceManager {
@@ -312,6 +314,7 @@ impl ResourceManager {
             })),
             default_num_ctx: Arc::new(std::sync::atomic::AtomicU64::new(init_default_ctx)),
             auto_ctx_expand: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            backend_unreachable_alerted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
@@ -353,6 +356,7 @@ impl ResourceManager {
             })),
             default_num_ctx: Arc::new(std::sync::atomic::AtomicU64::new(init_default_ctx)),
             auto_ctx_expand: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            backend_unreachable_alerted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
@@ -603,9 +607,34 @@ impl ResourceManager {
     /// 実測値（`/api/ps` および `nvidia-smi`）を再取得して最新スナップショットを返す
     pub async fn refresh_snapshot(&self) -> ResourceSnapshot {
         let prev_loaded = self.cached_loaded_models.read().await.clone();
+        // 照会完了後のバックエンド切替と競合しないよう、照会前に対象名を確定する
+        let queried_backend = self
+            .router
+            .as_ref()
+            .map(|r| r.active_backend())
+            .unwrap_or_else(|| "backend".to_string());
         let mut loaded_models = match self.backend.list_loaded_models().await {
-            Ok(list) => list,
-            Err(_) => prev_loaded.clone(),
+            Ok(list) => {
+                // 到達復帰時はアラート重複抑止フラグをクリアする
+                self.backend_unreachable_alerted
+                    .store(false, std::sync::atomic::Ordering::Relaxed);
+                list
+            }
+            Err(e) => {
+                // 初回異常時のみシステムエラーアラートを配信し、毎ポーリングの連打を抑止する
+                if !self
+                    .backend_unreachable_alerted
+                    .swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    self.publisher.publish_system_alert(
+                        AlertLevel::Error,
+                        "backend_unreachable",
+                        &queried_backend,
+                        format!("backend_unreachable: バックエンド（{queried_backend}）のロード状態照会に失敗しました: {e}"),
+                    );
+                }
+                prev_loaded.clone()
+            }
         };
 
         let (vram_total_bytes, vram_free_bytes, vram_source) =

@@ -299,3 +299,81 @@
         ctx.fill();
       }
 
+      async function retryJobById(workingId) {
+        if (!workingId) return;
+        try {
+          const out = await apiFetch(`/api/jobs/${encodeURIComponent(workingId)}/retry`, {
+            method: "POST",
+          });
+          appendLog("info", `リトライ投入 [${shortId(workingId)}] -> 新規 [${shortId(out.working_id)}]`);
+          showToast({
+            level: "info",
+            title: "リトライ投入完了",
+            message: `新規ジョブ [${shortId(out.working_id)}] をキューへ追加しました`,
+            retryable: false,
+          });
+          if (typeof refreshJobs === "function") refreshJobs().catch(() => {});
+          if (typeof refreshQueue === "function") refreshQueue().catch(() => {});
+        } catch (e) {
+          appendLog("err", `リトライ投入に失敗: ${e.message}`);
+          showToast({
+            level: "err",
+            title: "リトライ失敗",
+            message: e.message,
+            retryable: false,
+          });
+        }
+      }
+
+      function showToast({ level = "info", title = "通知", message = "", workingId = "", retryable = false } = {}) {
+        const container = $("toast-container");
+        if (!container) return;
+        // 画面上のトースト数を上限 6 件に制限
+        while (container.children.length >= 6) {
+          container.removeChild(container.firstChild);
+        }
+        const item = document.createElement("div");
+        item.className = `toast-item ${level === "err" ? "toast-err" : level === "warn" ? "toast-warn" : ""}`;
+
+        const head = document.createElement("div");
+        head.className = "toast-head";
+        const titleEl = document.createElement("span");
+        titleEl.textContent = title;
+        const closeBtn = document.createElement("button");
+        closeBtn.type = "button";
+        closeBtn.className = "secondary toast-btn";
+        closeBtn.textContent = "閉じる";
+        closeBtn.addEventListener("click", () => item.remove());
+        head.appendChild(titleEl);
+        head.appendChild(closeBtn);
+
+        const msgEl = document.createElement("div");
+        msgEl.className = "toast-msg";
+        msgEl.textContent = message;
+
+        item.appendChild(head);
+        item.appendChild(msgEl);
+
+        if (retryable && workingId) {
+          const actions = document.createElement("div");
+          actions.className = "toast-actions";
+          const retryBtn = document.createElement("button");
+          retryBtn.type = "button";
+          retryBtn.className = "toast-btn";
+          retryBtn.textContent = "リトライ";
+          retryBtn.addEventListener("click", () => {
+            retryBtn.disabled = true;
+            retryJobById(workingId).finally(() => item.remove());
+          });
+          actions.appendChild(retryBtn);
+          item.appendChild(actions);
+        }
+
+        container.appendChild(item);
+        // リトライ可能な異常通知は長めに残す（30秒）、通常通知は 8 秒で自動消去
+        const ttl = retryable ? 30000 : level === "err" ? 15000 : 8000;
+        setTimeout(() => {
+          if (item.parentNode) item.remove();
+        }, ttl);
+      }
+

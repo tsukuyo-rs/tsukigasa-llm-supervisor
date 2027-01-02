@@ -1,5 +1,6 @@
 //! 推論ランナー（思考深度変換・入力超過検知・キャンセル連携・length判定・計測）
 
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -78,6 +79,163 @@ impl RunnerLimits {
     }
 }
 
+/// ユーザーオプションから動的変更可能な実験的リトライ設定
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct RetryOptions {
+    /// [実験的] 低エントロピー検知時に自動でリトライするか（既定: false）
+    pub experimental_auto_retry_on_low_entropy: bool,
+    /// [実験的] 低エントロピー自動リトライの最大回数（1〜3、既定: 1）
+    pub experimental_auto_retry_max: u32,
+}
+
+impl RetryOptions {
+    /// `SupervisorConfig` から初期設定を生成する
+    pub fn from_config(cfg: &SupervisorConfig) -> Self {
+        Self {
+            experimental_auto_retry_on_low_entropy: cfg.experimental_auto_retry_on_low_entropy,
+            experimental_auto_retry_max: cfg.experimental_auto_retry_max.clamp(1, 3),
+        }
+    }
+
+    /// 上下限を検証する
+    pub fn validate(&self) -> SupervisorResult<()> {
+        if !(1..=3).contains(&self.experimental_auto_retry_max) {
+            return Err(SupervisorError::Validation(
+                "experimental_auto_retry_max は 1〜3 の範囲で指定してください".to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// 低エントロピー（縮退出力・反復ループ）を有界メモリで検知する検出器
+#[derive(Debug, Clone)]
+pub struct EntropyDetector {
+    window: VecDeque<char>,
+    window_capacity: usize,
+    min_sample_chars: usize,
+    warn_threshold: f64,
+    check_interval_chars: usize,
+    repeat_warn_count: usize,
+    chars_since_check: usize,
+}
+
+impl EntropyDetector {
+    /// 設定値から検出器を生成する
+    pub fn from_config(cfg: &SupervisorConfig) -> Self {
+        Self::new(
+            cfg.entropy_window_chars,
+            cfg.entropy_min_sample_chars,
+            cfg.entropy_warn_threshold,
+            cfg.entropy_check_interval_chars,
+            cfg.entropy_repeat_warn_count,
+        )
+    }
+
+    /// 任意のしきい値で検出器を生成する
+    pub fn new(
+        window_capacity: usize,
+        min_sample_chars: usize,
+        warn_threshold: f64,
+        check_interval_chars: usize,
+        repeat_warn_count: usize,
+    ) -> Self {
+        Self {
+            window: VecDeque::with_capacity(window_capacity.max(64)),
+            window_capacity: window_capacity.max(64),
+            min_sample_chars: min_sample_chars.max(32),
+            warn_threshold,
+            check_interval_chars: check_interval_chars.max(1),
+            repeat_warn_count: repeat_warn_count.max(3),
+            chars_since_check: 0,
+        }
+    }
+
+    /// 新規テキストをウィンドウへ追加し、検知された場合のみ警告詳細文字列を返す
+    pub fn push_and_check(&mut self, delta: &str) -> Option<String> {
+        for ch in delta.chars() {
+            if self.window.len() >= self.window_capacity {
+                self.window.pop_front();
+            }
+            self.window.push_back(ch);
+            self.chars_since_check = self.chars_since_check.saturating_add(1);
+        }
+
+        if self.window.len() < self.min_sample_chars
+            || self.chars_since_check < self.check_interval_chars
+        {
+            return None;
+        }
+        self.chars_since_check = 0;
+
+        let entropy = self.compute_shannon_entropy();
+        if entropy < self.warn_threshold {
+            return Some(format!(
+                "文字エントロピー低下を検知しました ({entropy:.2} bits/char < 閾値 {:.2} bits/char / 直近 {} 文字)",
+                self.warn_threshold,
+                self.window.len()
+            ));
+        }
+
+        if let Some((period, reps)) = self.detect_repeated_suffix() {
+            return Some(format!(
+                "短周期パターンの連続反復を検知しました (周期 {period} 文字 × {reps} 回連続)"
+            ));
+        }
+
+        None
+    }
+
+    /// 現在のウィンドウに対する文字レベル Shannon エントロピー（bits/char）を計算する
+    pub fn compute_shannon_entropy(&self) -> f64 {
+        let len = self.window.len();
+        if len == 0 {
+            return 0.0;
+        }
+        let mut counts: HashMap<char, usize> = HashMap::new();
+        for &ch in &self.window {
+            *counts.entry(ch).or_insert(0) += 1;
+        }
+        let total = len as f64;
+        let mut h = 0.0;
+        for count in counts.values() {
+            let p = (*count as f64) / total;
+            if p > 0.0 {
+                h -= p * p.log2();
+            }
+        }
+        h
+    }
+
+    /// 末尾の短周期パターン（2〜48 文字）が連続反復しているかを検査する
+    fn detect_repeated_suffix(&self) -> Option<(usize, usize)> {
+        let chars: Vec<char> = self.window.iter().copied().collect();
+        let n = chars.len();
+        let max_period = 48.min(n / self.repeat_warn_count);
+        for period in 2..=max_period {
+            let mut reps = 1usize;
+            while (reps + 1) * period <= n {
+                let start_a = n - reps * period;
+                let start_b = n - (reps + 1) * period;
+                if chars[start_a..start_a + period] == chars[start_b..start_b + period] {
+                    reps += 1;
+                } else {
+                    break;
+                }
+            }
+            if reps >= self.repeat_warn_count {
+                // 空白や記号のみのインデント／罫線は誤検知防止のため除外
+                let pat = &chars[n - period..n];
+                let has_content = pat.iter().any(|c| c.is_alphanumeric() || *c > '\u{3000}');
+                if has_content {
+                    return Some((period, reps));
+                }
+            }
+        }
+        None
+    }
+}
+
 /// 推論実行をオーケストレーションするランナー
 #[derive(Clone)]
 pub struct InferenceRunner {
@@ -89,6 +247,7 @@ pub struct InferenceRunner {
     resource_manager: ResourceManager,
     capability: CapabilityRegistry,
     limits: Arc<RwLock<RunnerLimits>>,
+    retry_options: Arc<RwLock<RetryOptions>>,
 }
 
 impl InferenceRunner {
@@ -103,6 +262,7 @@ impl InferenceRunner {
     ) -> Self {
         let capability = CapabilityRegistry::new(config.clone());
         let limits = Arc::new(RwLock::new(RunnerLimits::from_config(&config)));
+        let retry_options = Arc::new(RwLock::new(RetryOptions::from_config(&config)));
         Self {
             backend,
             job_manager,
@@ -112,7 +272,32 @@ impl InferenceRunner {
             resource_manager,
             capability,
             limits,
+            retry_options,
         }
+    }
+
+    /// 現在の実験的リトライ設定を取得する
+    pub async fn get_retry_options(&self) -> RetryOptions {
+        *self.retry_options.read().await
+    }
+
+    /// 実験的リトライ設定を検証して動的更新する
+    pub async fn set_retry_options(
+        &self,
+        experimental_auto_retry_on_low_entropy: Option<bool>,
+        experimental_auto_retry_max: Option<u32>,
+    ) -> SupervisorResult<RetryOptions> {
+        let mut guard = self.retry_options.write().await;
+        let mut next = *guard;
+        if let Some(v) = experimental_auto_retry_on_low_entropy {
+            next.experimental_auto_retry_on_low_entropy = v;
+        }
+        if let Some(v) = experimental_auto_retry_max {
+            next.experimental_auto_retry_max = v;
+        }
+        next.validate()?;
+        *guard = next;
+        Ok(next)
     }
 
     /// 現在のジョブ実行・出力上限を取得する
@@ -451,6 +636,7 @@ impl InferenceRunner {
         let mut last_thinking_tokens: Option<u64>;
         let mut last_done_reason: Option<String>;
         let mut auto_continue_count: u32 = 0;
+        let mut auto_retry_count: u32 = 0;
         // 未登録モデルのみバックエンド境界経由で思考対応可否を自動検出（Ollama は /api/show を使用）
         if !self.capability.has_known_think_mode(&model) {
             if let Some(supports_think) = self.backend.detect_thinking_capability(&model).await {
@@ -529,8 +715,12 @@ impl InferenceRunner {
             let mut thinking_limit_warned = false;
 
             let limits = *self.limits.read().await;
+            let retry_opts = *self.retry_options.read().await;
             let max_output_bytes = limits.max_output_bytes();
             let mut limit_exceeded: Option<(&'static str, String)> = None;
+            let mut entropy_detector = EntropyDetector::from_config(&self.config);
+            let mut entropy_warned = false;
+            let mut auto_retry_triggered = false;
 
             loop {
                 if started_at.elapsed().as_secs() >= limits.max_job_exec_secs {
@@ -597,12 +787,43 @@ impl InferenceRunner {
                                     &model,
                                     depth,
                                 );
+                                let delta_for_entropy = delta.clone();
                                 th_ev.thinking_delta = Some(delta);
                                 th_ev.ttft_ms = ttft_ms;
                                 th_ev.tokens_per_sec = tps;
                                 th_ev.output_tokens = Some(total_chunk_count);
                                 th_ev.elapsed_ms = Some(elapsed_ms);
                                 self.publisher.publish(th_ev);
+
+                                if !entropy_warned {
+                                    if let Some(detail) = entropy_detector.push_and_check(&delta_for_entropy) {
+                                        entropy_warned = true;
+                                        let can_retry = retry_opts.experimental_auto_retry_on_low_entropy
+                                            && auto_retry_count < retry_opts.experimental_auto_retry_max;
+                                        let mut w = SupervisorEvent::basic(
+                                            "warning",
+                                            &working_id,
+                                            JobStatus::Running,
+                                            &model,
+                                            depth,
+                                        );
+                                        if can_retry {
+                                            auto_retry_count = auto_retry_count.saturating_add(1);
+                                            w.warning = Some(format!(
+                                                "low_entropy_warning: [実験的自動リトライ {}/{}] 思考出力で{detail}",
+                                                auto_retry_count,
+                                                retry_opts.experimental_auto_retry_max
+                                            ));
+                                            self.publisher.publish(w);
+                                            auto_retry_triggered = true;
+                                            break;
+                                        }
+                                        w.warning = Some(format!(
+                                            "low_entropy_warning: 思考出力で{detail}"
+                                        ));
+                                        self.publisher.publish(w);
+                                    }
+                                }
                             }
                             StreamChunk::TextDelta(delta) => {
                                 if marked_auto_loading {
@@ -657,6 +878,7 @@ impl InferenceRunner {
                                     &model,
                                     depth,
                                 );
+                                let delta_for_entropy = delta.clone();
                                 chunk_ev.delta = Some(delta);
                                 chunk_ev.ttft_ms = ttft_ms;
                                 chunk_ev.tokens_per_sec = tps;
@@ -674,6 +896,35 @@ impl InferenceRunner {
                                         ),
                                     ));
                                     break;
+                                }
+                                if !entropy_warned {
+                                    if let Some(detail) = entropy_detector.push_and_check(&delta_for_entropy) {
+                                        entropy_warned = true;
+                                        let can_retry = retry_opts.experimental_auto_retry_on_low_entropy
+                                            && auto_retry_count < retry_opts.experimental_auto_retry_max;
+                                        let mut w = SupervisorEvent::basic(
+                                            "warning",
+                                            &working_id,
+                                            JobStatus::Running,
+                                            &model,
+                                            depth,
+                                        );
+                                        if can_retry {
+                                            auto_retry_count = auto_retry_count.saturating_add(1);
+                                            w.warning = Some(format!(
+                                                "low_entropy_warning: [実験的自動リトライ {}/{}] {detail}",
+                                                auto_retry_count,
+                                                retry_opts.experimental_auto_retry_max
+                                            ));
+                                            self.publisher.publish(w);
+                                            auto_retry_triggered = true;
+                                            break;
+                                        }
+                                        w.warning = Some(format!(
+                                            "low_entropy_warning: {detail}"
+                                        ));
+                                        self.publisher.publish(w);
+                                    }
                                 }
                             }
                             StreamChunk::ToolCalls(_) => {
@@ -749,6 +1000,17 @@ impl InferenceRunner {
 
             if marked_auto_loading {
                 self.resource_manager.set_activity("idle").await;
+            }
+
+            if auto_retry_triggered {
+                backend_handle.abort();
+                combined_result.clear();
+                combined_thinking.clear();
+                ttft_ms = None;
+                first_token_at = None;
+                total_chunk_count = 0;
+                accumulated_output_tokens = 0;
+                continue;
             }
 
             if let Some((code, msg)) = limit_exceeded {
@@ -1595,5 +1857,35 @@ mod tests {
             resolve_target_num_ctx(Some(65536), 8192, true, 500, 1024, None, Some(32768)),
             32768
         );
+    }
+
+    #[test]
+    fn entropy_detectorが通常文を誤検知せず低エントロピーと反復を検知すること() {
+        let mut det = EntropyDetector::new(512, 128, 1.5, 32, 6);
+
+        // サンプル長未満では発火しない
+        assert!(det.push_and_check(&"a".repeat(100)).is_none());
+
+        // 通常の日本語・英数字文章は誤検知しない
+        let mut normal_det = EntropyDetector::new(512, 128, 1.5, 32, 6);
+        let normal_text = "ローカルLLMスーパーバイザーはVRAMとRAMを統合管理し、\
+            複数モデルを効率よく調停します。Rust and Tokio provide safe async concurrency. ";
+        let repeated_normal = normal_text.repeat(4);
+        assert!(
+            normal_det.push_and_check(&repeated_normal).is_none(),
+            "通常の文章で誤検知しました"
+        );
+
+        // 同一文字連続は低エントロピーで検知する
+        let mut mono_det = EntropyDetector::new(512, 128, 1.5, 32, 6);
+        let hit = mono_det.push_and_check(&"A".repeat(200));
+        assert!(hit.is_some(), "同一文字連続が検知されませんでした");
+        assert!(hit.unwrap().contains("エントロピー低下"));
+
+        // 短周期反復（文字種類が多くても連続周期一致）を検知する
+        let mut rep_det = EntropyDetector::new(512, 128, 1.5, 32, 6);
+        let hit_rep = rep_det.push_and_check(&"AbCdEfGhIjKlMn".repeat(12));
+        assert!(hit_rep.is_some(), "短周期反復が検知されませんでした");
+        assert!(hit_rep.unwrap().contains("連続反復"));
     }
 }

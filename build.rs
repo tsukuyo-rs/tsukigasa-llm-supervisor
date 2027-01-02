@@ -79,4 +79,35 @@ fn main() {
     if let Err(e) = fs::write(&out_html, bundled.as_bytes()) {
         fail(&format!("OUT_DIR/index.html 書込失敗: {e}"));
     }
+
+    // バージョン・ビルド情報をコンパイル時環境変数へ埋め込む（外部依存ゼロ）
+    let profile = env::var("PROFILE").unwrap_or_else(|_| "unknown".to_string());
+    println!("cargo:rustc-env=SUPERVISOR_BUILD_PROFILE={profile}");
+
+    let git_head = process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty());
+    let git_commit = match git_head {
+        Some(hash) => {
+            let is_dirty = process::Command::new("git")
+                .args(["status", "--porcelain"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+                .unwrap_or(false);
+            if is_dirty {
+                format!("{hash}-dirty")
+            } else {
+                hash
+            }
+        }
+        None => "unknown".to_string(),
+    };
+    println!("cargo:rustc-env=SUPERVISOR_GIT_COMMIT={git_commit}");
+    println!("cargo:rerun-if-changed=.git/HEAD");
 }

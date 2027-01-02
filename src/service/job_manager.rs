@@ -154,6 +154,16 @@ pub struct ContinueSeed {
     pub reason_warning: Option<String>,
 }
 
+/// UI 手動リトライ（`POST /api/jobs/:working_id/retry`）で引き継ぐ元ジョブ情報
+#[derive(Debug, Clone)]
+pub struct RetrySeed {
+    pub model: String,
+    pub depth: u8,
+    pub prompt: String,
+    pub caller: String,
+    pub session_id: String,
+}
+
 /// 外部へ返却するジョブ状態ビュー（内部プロンプト等は露出しない）
 #[derive(Debug, Clone, Serialize)]
 pub struct JobRecord {
@@ -910,6 +920,32 @@ impl JobManager {
         }
 
         Ok((working_id, cancel_rx))
+    }
+
+    /// 手動リトライ用に元ジョブのモデル・深度・プロンプトを取得する
+    pub async fn prepare_retry_seed(&self, source_id: &str) -> SupervisorResult<RetrySeed> {
+        self.evict_expired().await;
+        let guard = self.jobs.read().await;
+        let src = guard
+            .get(source_id)
+            .ok_or_else(|| SupervisorError::JobNotFound(source_id.to_string()))?;
+        if src.tombstone_only || src.record.result_state == ResultState::LostOnRestart {
+            return Err(SupervisorError::InvalidState(
+                "再起動前のジョブまたは保持期限切れのジョブはリトライできません".to_string(),
+            ));
+        }
+        let prompt = src.original_prompt.clone().ok_or_else(|| {
+            SupervisorError::InvalidState(
+                "元ジョブのプロンプトが保持されていないためリトライできません".to_string(),
+            )
+        })?;
+        Ok(RetrySeed {
+            model: src.record.model.clone(),
+            depth: src.record.depth,
+            prompt,
+            caller: src.record.caller.clone(),
+            session_id: src.session_id.clone(),
+        })
     }
 
     /// `continue_from` 元ジョブを検証し、継続用シードを構築する

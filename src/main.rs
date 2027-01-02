@@ -7,6 +7,8 @@ mod config;
 mod error;
 mod server;
 mod service;
+#[cfg(windows)]
+mod win_notify;
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -386,6 +388,15 @@ async fn main() -> SupervisorResult<()> {
     {
         eprintln!("[WARN] 永続化されたジョブ上限設定の復元をスキップしました: {e}");
     }
+    if let Err(e) = runner
+        .set_retry_options(
+            persisted.experimental_auto_retry_on_low_entropy,
+            persisted.experimental_auto_retry_max,
+        )
+        .await
+    {
+        eprintln!("[WARN] 永続化された実験的リトライ設定の復元をスキップしました: {e}");
+    }
 
     let council = CouncilService::new(
         cfg.clone(),
@@ -410,6 +421,25 @@ async fn main() -> SupervisorResult<()> {
     });
 
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+
+    // Windows 環境ではタスクトレイ版と同一実装の通知スレッドを内蔵起動（トレイ稼働中は二重通知を抑止）
+    #[cfg(windows)]
+    let _cli_notifier = {
+        let pub_notify = publisher.clone();
+        win_notify::imp::spawn_cli_notifier(move |since_seq| {
+            let (latest, recs) = pub_notify.alerts_since(since_seq);
+            let mapped = recs
+                .into_iter()
+                .map(|r| {
+                    (
+                        r.level == crate::service::event_publisher::AlertLevel::Error,
+                        r.message,
+                    )
+                })
+                .collect();
+            (latest, mapped)
+        })
+    };
 
     // 起動時にバックグラウンドで各モデルの思考対応を自動検出（Ollama のみ /api/show を照会）
     let detect_handle = {

@@ -142,6 +142,12 @@ pub struct PersistedSettings {
     /// バックエンド別・モデル別・項目別の対応量子化上限（`backend -> model_id -> item_key -> max_supported`）
     #[serde(default)]
     pub model_quant_caps: BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>>,
+    /// [実験的] 低エントロピー検知時に自動でリトライするか
+    #[serde(default)]
+    pub experimental_auto_retry_on_low_entropy: Option<bool>,
+    /// [実験的] 低エントロピー自動リトライの最大回数（1..=3）
+    #[serde(default)]
+    pub experimental_auto_retry_max: Option<u32>,
 }
 
 fn default_version() -> u32 {
