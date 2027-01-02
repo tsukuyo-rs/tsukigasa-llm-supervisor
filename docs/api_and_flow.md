@@ -1,9 +1,9 @@
-# ローカルLLMスーパーバイザー Phase 7 処理フロー・API・運用リファレンス
+# Tsukigasa LLM Supervisor（月暈） 処理フロー・API・運用リファレンス（v0.1.0）
 
-> **更新日**: 2026-12-29
-> **関連正本**: `docs/architecture.md`（v1.4） / `docs/roadmap.md` / `docs/benchmarks/moe_and_ram_swap.md`
+> **更新日**: 2027-01-02
+> **関連正本**: `docs/architecture.md`（v1.5） / `docs/roadmap.md` / `docs/benchmarks/moe_and_ram_swap.md` / `docs/benchmarks/ram_swap_benchmark.md`
 
-本ドキュメントは、v0.1.0 時点における **マルチバックエンド推論（Ollama / `llama.cpp` Router / LM Studio）・コンテキスト長自動拡張＆モデル最大長クランプ・並列チャンク RAM スワップ・VRAM 実測ハイブリッド・議会（Council）・GGUF 登録・ワンクリック解放** の処理フローと検証手順をまとめたものです。
+本ドキュメントは、**v0.1.0 時点**における **マルチバックエンド推論（Ollama / `llama.cpp` Router / LM Studio［実験的・実機未検証］）・コンテキスト長自動拡張＆モデル最大長クランプ・並列チャンク RAM スワップ・VRAM 実測ハイブリッド・議会（Council）・GGUF 登録・ワンクリック解放** の処理フローと検証手順をまとめたものです。
 
 ---
 
@@ -44,7 +44,7 @@ flowchart LR
     WinRam["Windows API (GlobalMemoryStatusEx / K32GetPerformanceInfo)"] --> Snap["ResourceSnapshot"]
     RamCache["RAMスワップ LRU常駐ハンドル (NVMe/SATA 8並列プリフェッチ)"] --> Snap
     Breakdown --> Snap
-    Snap --> UI["内蔵 Web UI (240度ゲージ / VRAM・RAM分離バー / HVフロー図 / モデル管理表)"]
+    Snap --> UI["内蔵 Web UI (240°円弧ゲージ / VRAM・RAM分離バー / データフロー図 / モデル管理表)"]
 ```
 
 - **VRAM 3 色分離**: `その他 (OS/他アプリ)`・`モデル重み＋MoEキャッシュ＋計算`（モデル別区切り）・`KV(実測) / KV(推計)` に分離し、`CUDA_Host` や `CPU_Mapped` などのホスト RAM バッファは VRAM から除外する。
@@ -86,6 +86,8 @@ sequenceDiagram
 
 ## 4. 仮想 MCP 窓口（`http://127.0.0.1:18080/mcp`）ツール仕様
 
+プロトコル対応: Streamable HTTP `POST /mcp` JSON-RPC 2.0 サブセット（**`2025-03-26`** 既定 / `2024-11-05` 互換）。`GET /mcp` SSE ストリームは未実装（`405 Method Not Allowed`）、JSON-RPC バッチ受信は未対応（単一リクエストのみ）。
+
 | ツール名 | 主な引数 | 概要 |
 | :--- | :--- | :--- |
 | `submit_job` | `mode` (`infer`/`council`), `model`, `depth` (1〜7), `prompt`, `max_tokens?`, `num_ctx?`, `continue_from?`, `idempotency_key?` | 非同期ジョブを受付し、乱数 `working_id` を即時返却。`num_ctx` 未指定時は既定値＋入力自動拡張・モデル最大長自動クランプが適用される |
@@ -98,12 +100,12 @@ sequenceDiagram
 ## 5. 検証手順
 
 ```powershell
-# 単体テスト（67件）
+# 単体テスト（71件）
 cargo test --offline
 
-# デバッグビルド（警告0・エラー0）
-cargo build --offline
+# リリースビルド（本体 exe + タスクトレイ exe）
+cargo build --release --offline
 
-# Phase 7 統合 E2E 回帰テスト
+# 統合 E2E 回帰テスト（開発用）
 python scripts\verify_phase7.py  # 開発用回帰検証スクリプト（公開リポジトリ未同梱）
 ```

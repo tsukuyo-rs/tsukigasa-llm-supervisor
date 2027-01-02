@@ -1,13 +1,13 @@
-# ローカルLLMスーパーバイザー Phase 7 全ファイル・全API詳細解説書
+# Tsukigasa LLM Supervisor（月暈） 全ファイル・全API詳細解説書（v0.1.0）
 
-> **更新日**: 2026-12-29
-> **関連正本**: `docs/architecture.md`（v1.4） / `docs/roadmap.md`
+> **更新日**: 2027-01-02
+> **関連正本**: `docs/architecture.md`（v1.5） / `docs/roadmap.md`
 
-本ドキュメントは、v0.1.0 時点における **`src/` 配下 30 ファイル** および **`web/src/index.template.html`（ビルド時結合）（バイナリ内蔵・外部依存ゼロ・4 タブ構成）** のレイヤー構成・全モジュール責務・全 HTTP/WS API・永続化設定を網羅した詳細リファレンスです。
+本ドキュメントは、**v0.1.0 時点**における **`src/` 配下 31 ファイル** および **`web/src/` 配下 8 ファイル（`build.rs` により単一 HTML へ自動結合・バイナリ内蔵・外部依存ゼロ・4 タブ構成）** のレイヤー構成・全モジュール責務・全 HTTP/WS API・永続化設定を網羅した詳細リファレンスです。
 
 ---
 
-## 1. 全体構造とレイヤー構成（配下 MCP 廃止・Phase 7 構成）
+## 1. 全体構造とレイヤー構成（v0.1.0）
 
 ```mermaid
 flowchart LR
@@ -38,12 +38,13 @@ flowchart LR
 
 ---
 
-## 2. `src/` 全 30 ファイル一覧と責務
+## 2. `src/` 全 31 ファイル一覧と責務
 
 | ファイル | 層 | 主な責務 |
 | :--- | :--- | :--- |
 | `src/main.rs` | Entry | 設定読込、`data/settings.json` 復元、各サービス結線、UI/MCP サーバ起動・安全終了 |
-| `src/config.rs` | Config | 環境変数・既定値・モデルプロファイル・予算閾値定義 |
+| `src/bin/supervisor_tray.rs` | Entry | Windows ネイティブ タスクトレイ常駐ランチャー（`tsukigasa-llm-supervisor-tray.exe`、外部クレートゼロ・既定ポート `18081` 固定） |
+| `src/config.rs` | Config | 環境変数・既定値・モデルプロファイル・予算閾値定義、`default_allowed_origins_for_port`（`SUPERVISOR_UI_PORT` 追従） |
 | `src/error.rs` | Error | 統一エラー型 `SupervisorError` / `SupervisorResult<T>`（`Result<T, E>` 伝搬） |
 | `src/boundary/mod.rs` | Boundary | 境界モジュール公開 |
 | `src/boundary/llm.rs` | Boundary | `LlmBackend` トレイト、`LoadedModelInfo`（`kv_cache_bytes` 含む）、`DetectedModelMeta`（`incompatible_reason` / `max_context_length` 含む） |
@@ -51,8 +52,8 @@ flowchart LR
 | `src/adapter/mod.rs` | Adapter | アダプタモジュール公開 |
 | `src/adapter/http_client.rs` | Adapter | `hyper` 直接利用の軽量ローカル HTTP/1.1 クライアント（TLS・外部依存削減） |
 | `src/adapter/ollama.rs` | Adapter | Ollama ネイティブ API（`/api/chat`, `/api/ps`, `/api/tags`, `/api/show` 最大 ctx・MoE・量子化・思考検出） |
-| `src/adapter/llama_cpp.rs` | Adapter | `llama-server` ライフサイクル管理（Router プリセット INI 自動生成・MoE VRAM キャッシュ・並列チャンク RAM スワップ・`stderr`/`stdout` VRAM 実測トラッカー・GGUF ヘッダ事前検査・`-t` スレッド数・KV 量子化フォールバック） |
-| `src/adapter/openai_compat.rs` | Adapter | OpenAI 互換 API（`llama.cpp` 単一モード `/props`・`/slots`、LM Studio `/api/v0/models` 実測） |
+| `src/adapter/llama_cpp.rs` | Adapter | `llama-server` ライフサイクル管理（`ProcessJobGuard` による Windows Job Object 保護・Router プリセット INI 自動生成・MoE VRAM キャッシュ・並列チャンク RAM スワップ・`effective_ram_swap_budget_bytes()`・`stderr`/`stdout` VRAM 実測トラッカー・GGUF ヘッダ事前検査・`-t` スレッド数・KV 量子化フォールバック） |
+| `src/adapter/openai_compat.rs` | Adapter | OpenAI 互換 API（`llama.cpp` 単一モード `/props`・`/slots`、LM Studio `/api/v0/models` 実測［実験的・実機未検証］） |
 | `src/adapter/storage/mod.rs` | Adapter | ストレージモジュール公開 |
 | `src/adapter/storage/journal.rs` | Adapter | 所有者限定権限 JSONL ジャーナル（`fsync`・サイズ上限 1 世代ローテーション） |
 | `src/adapter/storage/settings.rs` | Adapter | `data/settings.json` 永続化ストア（`PersistedSettings`・所有者限定権限） |
@@ -65,12 +66,12 @@ flowchart LR
 | `src/service/event_publisher.rs` | Service | WebSocket 向け有界 Pub/Sub イベントブロードキャスト |
 | `src/service/job_manager.rs` | Service | ジョブ状態遷移・冪等キー・墓標（`expired` / `not_found` 区別）・トランスクリプト・CSV 出力対策 |
 | `src/service/model_sync.rs` | Service | Ollama `manifests` / `manifests-v2` → 共有フォルダへのハードリンク同期（重複抑止・非破壊） |
-| `src/service/resource_manager.rs` | Service | `nvidia-smi`＋`stderr` ハイブリッド VRAM 実測・Windows RAM/スタンバイキャッシュ実測・予算ガード・LRU 退避・コンテキスト長設定保持 |
+| `src/service/resource_manager.rs` | Service | `nvidia-smi`＋`stderr` ハイブリッド VRAM 実測・Windows RAM/スタンバイキャッシュ実測・`compute_ram_swap_budget_bytes()`（`auto` / `auto_offset` / `fixed` 共通計算）・予算ガード・LRU 退避・コンテキスト長設定保持 |
 | `src/service/runner.rs` | Service | 推論実行・会話履歴組み立て・`resolve_target_num_ctx()`（段階バケット自動拡張・縮小再起動防止・モデル最大長クランプ）・出力上限・Auto-Continue |
 | `src/server/mod.rs` | Server | サーバモジュール公開 |
-| `src/server/security.rs` | Server | ローカル `Host` / `Origin` 検証（DNS Rebinding / CSRF 対策） |
-| `src/server/ui_ws.rs` | Server | 内蔵 Web UI 配信（`include_str!("../../web/src/index.template.html")`）・全 HTTP REST API・WebSocket `/ws` |
-| `src/server/virtual_mcp.rs` | Server | 仮想 MCP 窓口（Streamable HTTP `POST /mcp`、`submit_job` / `get_job_status` / `cancel_job` / `list_models`） |
+| `src/server/security.rs` | Server | ローカル `Host` / `Origin` 完全一致検証（DNS Rebinding / CSRF 対策、`vscode-webview://` 無条件許可なし） |
+| `src/server/ui_ws.rs` | Server | 内蔵 Web UI 配信（`include_str!(concat!(env!("OUT_DIR"), "/index.html"))`）・全 HTTP REST API・WebSocket `/ws` |
+| `src/server/virtual_mcp.rs` | Server | 仮想 MCP 窓口（Streamable HTTP `POST /mcp`、`2025-03-26` / `2024-11-05` ネゴシエーション、`submit_job` / `get_job_status` / `cancel_job` / `list_models`） |
 | `src/bridge/mod.rs` | Bridge | 独立 `stdio-to-HTTP` ブリッジ（`stdio` 専用 MCP クライアント互換用） |
 
 ---
@@ -89,7 +90,7 @@ flowchart LR
 | `GET` | `/api/council/:working_id` | 議会結果・ターンログ取得 |
 | `GET` | `/api/queue` | 調停キュー一覧取得 |
 | `POST` | `/api/queue/:working_id/priority` | 手動優先度ブースト更新 |
-| `GET` | `/api/resources` | VRAM 3 色内訳・RAM 分離内訳・ロード済み／RAM キャッシュ済みモデル・HV フロー状態取得 |
+| `GET` | `/api/resources` | VRAM 3 色内訳・RAM 分離内訳・ロード済み／RAM キャッシュ済みモデル・データフロー状態取得 |
 | `GET` | `/api/models` | バックエンド別利用可能モデル一覧（`?refresh=1` で強制再スキャン） |
 | `GET` | `/api/models/capabilities` | モデル能力一覧（表示名・量子化・対応 KVQ・最大 ctx・MoE・思考対応・対応外理由） |
 | `POST` | `/api/models/think_mode` | 思考制御の手動上書き（`auto` / `bool` / `none`） |
@@ -117,7 +118,7 @@ flowchart LR
 
 - バックエンド選択・共有パス: `active_backend`, `shared_models_dir`, `ollama_models_dir`
 - `llama.cpp` 管理: `llama_server_path`, `llama_cpp_dll_dir`, `llama_cpp_port`, `llama_cpp_ngl`, `llama_offload_mode`, `llama_flash_attn`, `llama_moe_cache_mode`, `llama_moe_cache_mib`, `llama_threads`
-- コンテキスト長・ロード戦略: `default_num_ctx`, `auto_ctx_expand`, `allow_multi_model_load`, `max_loaded_models_mode`, `max_loaded_models`, `enable_ram_swap`, `ram_swap_budget_gb`, `council_ram_warmup`
+- コンテキスト長・ロード戦略: `default_num_ctx`, `auto_ctx_expand`, `allow_multi_model_load`, `max_loaded_models_mode`, `max_loaded_models`, `enable_ram_swap`, `ram_swap_budget_mode`（`auto` / `auto_offset` / `fixed`）, `ram_swap_budget_offset_gb`, `ram_swap_budget_gb`, `council_ram_warmup`
 - KV 量子化: `backend_quant_settings`, `model_quant_caps`
 - モデル個別設定: `manual_display_names`, `display_name_modes`, `manual_think_modes`, `manual_active_params`
 - 調停・保護・ログ: `rescue_wait_ui_secs`, `rescue_wait_agent_secs`, `rescue_max_deferrals`, `max_same_model_streak`, `max_job_exec_secs`, `max_job_output_kib`, `record_transcript`, `privacy_mask_record`, `privacy_mask_export`, `max_log_file_mb`

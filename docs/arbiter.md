@@ -1,5 +1,6 @@
-# 調停アルゴリズム（Arbiter）リファレンス（Phase 6a）
+# 調停アルゴリズム（Arbiter）リファレンス
 
+> **更新日**: 2027-01-02
 > **対象コード**: [arbiter.rs](../src/service/arbiter.rs) / [config.rs](../src/config.rs)
 > **関連正本**: [architecture.md](architecture.md) / [roadmap.md](roadmap.md)
 
