@@ -1,7 +1,7 @@
 # Tsukigasa LLM Supervisor（月暈） 処理フロー・API・運用リファレンス（v0.1.0）
 
 > **更新日**: 2027-01-02
-> **関連正本**: `docs/architecture.md`（v1.5） / `docs/roadmap.md` / `docs/benchmarks/moe_and_ram_swap.md` / `docs/benchmarks/ram_swap_benchmark.md`
+> **関連正本**: `docs/architecture.md`（v1.5） / `docs/roadmap.md` / `docs/archive/phase6_to_8_roadmap.md` / `docs/benchmarks/moe_and_ram_swap.md` / `docs/benchmarks/ram_swap_benchmark.md`
 
 本ドキュメントは、**v0.1.0 時点**における **マルチバックエンド推論（Ollama / `llama.cpp` Router / LM Studio［実験的・実機未検証］）・コンテキスト長自動拡張＆モデル最大長クランプ・並列チャンク RAM スワップ・VRAM 実測ハイブリッド・議会（Council）・GGUF 登録・ワンクリック解放** の処理フローと検証手順をまとめたものです。
 

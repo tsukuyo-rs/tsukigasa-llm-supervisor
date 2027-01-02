@@ -1,7 +1,7 @@
 # Tsukigasa LLM Supervisor（月暈） 全ファイル・全API詳細解説書（v0.1.0）
 
 > **更新日**: 2027-01-02
-> **関連正本**: `docs/architecture.md`（v1.5） / `docs/roadmap.md`
+> **関連正本**: `docs/architecture.md`（v1.5） / `docs/roadmap.md` / `docs/archive/phase6_to_8_roadmap.md`
 
 本ドキュメントは、**v0.1.0 時点**における **`src/` 配下 31 ファイル** および **`web/src/` 配下 8 ファイル（`build.rs` により単一 HTML へ自動結合・バイナリ内蔵・外部依存ゼロ・4 タブ構成）** のレイヤー構成・全モジュール責務・全 HTTP/WS API・永続化設定を網羅した詳細リファレンスです。
 
