@@ -11,6 +11,30 @@ fn fail(msg: &str) -> ! {
     process::exit(1);
 }
 
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
 fn read_utf8(path: &Path) -> String {
     match fs::read_to_string(path) {
         Ok(s) => s,
@@ -73,6 +97,20 @@ fn main() {
         with_css.replacen("/* __INLINE_JS__ */\n", &js_combined, 1)
     } else {
         fail("index.template.html に /* __INLINE_JS__ */ プレースホルダがありません");
+    };
+
+    // アイコン PNG を data URI として HTML へ直接埋め込む（外部依存ゼロ維持）
+    let icon_path = manifest_dir.join("assets").join("tsukigasa.png");
+    println!("cargo:rerun-if-changed={}", icon_path.display());
+    let bundled = if icon_path.is_file() {
+        let icon_bytes = match fs::read(&icon_path) {
+            Ok(b) => b,
+            Err(e) => fail(&format!("アイコン読込失敗 ({}): {e}", icon_path.display())),
+        };
+        let icon_data_uri = format!("data:image/png;base64,{}", base64_encode(&icon_bytes));
+        bundled.replace("__INLINE_ICON_DATA_URI__", &icon_data_uri)
+    } else {
+        bundled.replace("__INLINE_ICON_DATA_URI__", "")
     };
 
     let out_html = out_dir.join("index.html");

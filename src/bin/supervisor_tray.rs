@@ -17,9 +17,9 @@ mod win_notify_shared;
 #[cfg(windows)]
 mod win_tray {
     use super::win_notify_shared::imp::{
-        copy_wide_truncated, parse_alerts_response, show_tray_balloon, to_wide,
-        Shell_NotifyIconW, Hicon, Hinstance, Hmenu, Hwnd, Msg, NotifyIconDataW, Point,
-        WndClassW, IDI_APPLICATION, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
+        copy_wide_truncated, load_app_icon, parse_alerts_response, show_tray_balloon, to_wide,
+        Shell_NotifyIconW, Hinstance, Hmenu, Hwnd, Msg, NotifyIconDataW, Point,
+        WndClassW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
         TRAY_MUTEX_NAME, WM_ALERT_NOTIFY, WM_DESTROY, WM_TRAYICON,
     };
     use std::collections::VecDeque;
@@ -106,7 +106,6 @@ mod win_tray {
         fn GetMessageW(lp_msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32) -> i32;
         fn TranslateMessage(lp_msg: *const Msg) -> i32;
         fn DispatchMessageW(lp_msg: *const Msg) -> isize;
-        fn LoadIconW(h_instance: Hinstance, lp_icon_name: *const u16) -> Hicon;
         fn CreatePopupMenu() -> Hmenu;
         fn AppendMenuW(h_menu: Hmenu, u_flags: u32, u_id_new_item: usize, lp_new_item: *const u16)
             -> i32;
@@ -513,7 +512,7 @@ mod win_tray {
                 0
             }
             WM_ALERT_NOTIFY => {
-                let h_icon = LoadIconW(ptr::null_mut(), IDI_APPLICATION as *const u16);
+                let h_icon = load_app_icon();
                 let next = alert_queue().lock().ok().and_then(|mut q| q.pop_front());
                 if let Some(alert) = next {
                     show_tray_balloon(hwnd, h_icon, alert.is_error, &alert.message);
@@ -582,7 +581,7 @@ mod win_tray {
         let class_name = to_wide("TsukuyomiTsukigasaLlmSupervisorTrayClass");
         let win_title = to_wide("Tsukigasa LLM Supervisor");
         let h_instance = unsafe { GetModuleHandleW(ptr::null()) };
-        let h_icon = unsafe { LoadIconW(ptr::null_mut(), IDI_APPLICATION as *const u16) };
+        let h_icon = load_app_icon();
 
         let wc = WndClassW {
             style: 0,

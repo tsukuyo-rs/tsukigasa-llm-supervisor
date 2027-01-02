@@ -31,7 +31,14 @@ pub mod imp {
     pub const NIIF_ERROR: u32 = 0x0000_0003;
 
     pub const IDI_APPLICATION: usize = 32512;
+    const IMAGE_ICON: u32 = 1;
+    const LR_LOADFROMFILE: u32 = 0x0010;
+    const LR_DEFAULTSIZE: u32 = 0x0040;
     const SYNCHRONIZE: u32 = 0x0010_0000;
+
+    /// バイナリへ埋め込んだ月暈アイコン（マルチサイズ ICO）
+    const APP_ICON_ICO_BYTES: &[u8] = include_bytes!("../assets/tsukigasa.ico");
+    static CACHED_APP_ICON: OnceLock<usize> = OnceLock::new();
 
     pub type Hwnd = *mut c_void;
     pub type Hinstance = *mut c_void;
@@ -123,6 +130,14 @@ pub mod imp {
         fn TranslateMessage(lp_msg: *const Msg) -> i32;
         fn DispatchMessageW(lp_msg: *const Msg) -> isize;
         fn LoadIconW(h_instance: Hinstance, lp_icon_name: *const u16) -> Hicon;
+        fn LoadImageW(
+            h_inst: Hinstance,
+            name: *const u16,
+            img_type: u32,
+            cx: i32,
+            cy: i32,
+            fu_load: u32,
+        ) -> Handle;
     }
 
     #[link(name = "shell32")]
@@ -167,6 +182,34 @@ pub mod imp {
                 true
             }
         }
+    }
+
+    /// 月暈アイコン（`assets/tsukigasa.ico`）をロードしてキャッシュする（失敗時は既定アイコンへフォールバック）
+    pub fn load_app_icon() -> Hicon {
+        let raw = *CACHED_APP_ICON.get_or_init(|| {
+            let icon_path = std::env::temp_dir().join("tsukigasa_llm_supervisor_icon.ico");
+            if std::fs::write(&icon_path, APP_ICON_ICO_BYTES).is_ok() {
+                if let Some(path_str) = icon_path.to_str() {
+                    let wide = to_wide(path_str);
+                    let h = unsafe {
+                        LoadImageW(
+                            ptr::null_mut(),
+                            wide.as_ptr(),
+                            IMAGE_ICON,
+                            0,
+                            0,
+                            LR_LOADFROMFILE | LR_DEFAULTSIZE,
+                        )
+                    };
+                    if !h.is_null() {
+                        return h as usize;
+                    }
+                }
+            }
+            let fallback = unsafe { LoadIconW(ptr::null_mut(), IDI_APPLICATION as *const u16) };
+            fallback as usize
+        });
+        raw as Hicon
     }
 
     /// 共通 Windows バルーン／トースト通知（`NIIF_WARNING` / `NIIF_ERROR` 出し分け）を表示する
@@ -319,7 +362,7 @@ pub mod imp {
     ) -> isize {
         match msg {
             WM_ALERT_NOTIFY => {
-                let h_icon = LoadIconW(ptr::null_mut(), IDI_APPLICATION as *const u16);
+                let h_icon = load_app_icon();
                 let next = cli_alert_queue().lock().ok().and_then(|mut q| q.pop_front());
                 if let Some(alert) = next {
                     show_tray_balloon(hwnd, h_icon, alert.is_error, &alert.message);
@@ -377,7 +420,7 @@ pub mod imp {
             let class_name = to_wide("TsukuyomiTsukigasaCliNotifyClass");
             let win_title = to_wide("Tsukigasa LLM Supervisor Notify");
             let h_instance = unsafe { GetModuleHandleW(ptr::null()) };
-            let h_icon = unsafe { LoadIconW(ptr::null_mut(), IDI_APPLICATION as *const u16) };
+            let h_icon = load_app_icon();
             let wc = WndClassW {
                 style: 0,
                 lpfn_wnd_proc: cli_wnd_proc,

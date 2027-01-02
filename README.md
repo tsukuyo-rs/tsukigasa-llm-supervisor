@@ -1,4 +1,4 @@
-# Tsukigasa LLM Supervisor（月暈）
+# <img src="assets/tsukigasa.png" alt="月暈" width="40" align="absmiddle" /> Tsukigasa LLM Supervisor（月暈）
 
 [![Platform: Windows x64](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?logo=windows)](README.md)
 [![Rust: 1.89+](https://img.shields.io/badge/Rust-1.89%2B-orange?logo=rust)](Cargo.toml)
@@ -190,7 +190,7 @@ python scripts\package_release.py
 
 <a id="english"></a>
 
-# Tsukigasa LLM Supervisor (English)
+# <img src="assets/tsukigasa.png" alt="Tsukigasa" width="40" align="absmiddle" /> Tsukigasa LLM Supervisor (English)
 
 **Tsukigasa LLM Supervisor** is a Windows-native **Local LLM Supervisor and Local LLM Inference Scheduler** that unifies **Ollama**, **llama.cpp**, and **LM Studio** (experimental, not yet verified on a live instance) under a single **GPU Resource Management** layer. Rather than being another chat frontend, it integrates three core domains in one lightweight resident runtime:
 
